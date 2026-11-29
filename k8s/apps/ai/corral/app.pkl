@@ -121,6 +121,11 @@ values: Dynamic = new {
     maxSandboxesPerMember = 5
     maxRunning = 6
   }
+  reach {
+    enabled = true
+    maxPerMember = 2
+    addressPool = "default"
+  }
   catalog {
     images {
       new {
