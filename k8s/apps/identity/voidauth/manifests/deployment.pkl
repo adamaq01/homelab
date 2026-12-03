@@ -12,6 +12,7 @@ import ".../ai/litellm/app.pkl" as litellm
 import ".../ai/agentgateway/app.pkl" as agentgateway
 import ".../ai/corral/app.pkl" as corral
 import ".../storage/rustfs/app.pkl" as rustfs
+import ".../observability/dozzle/app.pkl" as dozzle
 import "@k8s/api/core/v1/EnvVar.pkl"
 
 // renovate: datasource=docker packageName=voidauth/voidauth
@@ -230,6 +231,15 @@ spec {
                 "https://\(rustfs.hostname)/rustfs/admin/v3/oidc/callback/default"
               ["OIDC_rustfs_CLIENT_POST_LOGOUT_URLS"] = "https://\(rustfs.hostname)"
               ["OIDC_rustfs_CLIENT_GROUPS"] = "rustfs-admins"
+
+              ["OIDC_dozzle_CLIENT_DISPLAY_NAME"] = "Dozzle"
+              ["OIDC_dozzle_CLIENT_HOMEPAGE_URL"] = "https://\(dozzle.hostname)"
+              ["OIDC_dozzle_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "dozzle-client-secret"
+              }
+              ["OIDC_dozzle_CLIENT_REDIRECT_URLS"] = "https://\(dozzle.hostname)/api/auth/callback"
+              ["OIDC_dozzle_CLIENT_GROUPS"] = "dozzle_all,dozzle-viewers"
             } |> envMapToListing
         }
       }

@@ -3,6 +3,13 @@
 /// https://dozzle.dev/guide/k8s, since Dozzle doesn't publish one as a fetchable file.
 ///
 /// Requires the Kubernetes Metrics Server to show resource usage.
+///
+/// Sign-in is VoidAuth's OIDC client `dozzle`, open to the `dozzle_all` group (every Dozzle role,
+/// shell and container actions included) and `dozzle-viewers` (read-only, as its name grants no
+/// Dozzle role). Add this app's client secret to the existing `secret/voidauth` path:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv patch secret/voidauth \
+///      dozzle-client-secret=<random string, e.g. `openssl rand -hex 32`>
 module chart
 
 import "@k8s/api/core/v1/ServiceAccount.pkl"
@@ -13,6 +20,8 @@ import "@k8s/api/rbac/v1/ClusterRole.pkl"
 import "@k8s/api/rbac/v1/ClusterRoleBinding.pkl"
 import "@gateway-api/HTTPRoute.pkl"
 import "app.pkl"
+import ".../utils/ExternalSecret.pkl"
+import ".../identity/voidauth/app.pkl" as voidauth
 import ".../networking/traefik/app.pkl" as traefik
 import ".../storage/tns-csi/app.pkl" as tns_csi
 
@@ -124,6 +133,18 @@ deployment: Deployment = new {
             }
             env {
               new { name = "DOZZLE_MODE"; value = "k8s" }
+              new { name = "DOZZLE_AUTH_PROVIDER"; value = "oidc" }
+              new { name = "DOZZLE_AUTH_OIDC_ISSUER"; value = "https://\(voidauth.hostname)/oidc" }
+              new { name = "DOZZLE_AUTH_OIDC_CLIENT_ID"; value = "dozzle" }
+              new {
+                name = "DOZZLE_AUTH_OIDC_CLIENT_SECRET"
+                valueFrom {
+                  secretKeyRef { name = app.oidcSecretName; key = "dozzle-client-secret" }
+                }
+              }
+              new { name = "DOZZLE_AUTH_OIDC_NAME"; value = "VoidAuth" }
+              new { name = "DOZZLE_AUTH_OIDC_SCOPES"; value = "groups" }
+              new { name = "DOZZLE_AUTH_OIDC_ROLES_CLAIM"; value = "groups" }
             }
             volumeMounts {
               new { name = "data"; mountPath = "/data" }
@@ -175,7 +196,7 @@ httpRoute: HTTPRoute = new {
       }
     }
     hostnames {
-      "dozzle.\(app.ingressDomain)"
+      app.hostname
     }
     rules {
       new {
@@ -190,8 +211,19 @@ httpRoute: HTTPRoute = new {
   }
 }
 
+oidcExternalSecret =
+  new ExternalSecret {
+    name = app.oidcSecretName
+    secrets {
+      ["voidauth"] {
+        "dozzle-client-secret"
+      }
+    }
+  }.resource
+
 output {
   value = new Listing {
+    oidcExternalSecret
     serviceAccount
     clusterRole
     clusterRoleBinding

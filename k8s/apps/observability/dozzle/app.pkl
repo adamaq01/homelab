@@ -1,3 +1,7 @@
-amends ".../app.pkl"
+extends ".../app.pkl"
 
 namespace = "observability"
+
+hostname: String = "dozzle.\(module.ingressDomain)"
+
+oidcSecretName: String = "dozzle-oidc"
