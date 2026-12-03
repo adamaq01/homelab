@@ -32,6 +32,13 @@
 ///      bound_service_account_names=corral bound_service_account_namespaces=corral \
 ///      policies=corral ttl=1h
 ///
+/// Public reach goes through Cloudflare Tunnels, with a Cloudflare API token limited to the account
+/// and the zone, with Account > Cloudflare Tunnel > Edit, Account > Access: Apps and Policies >
+/// Edit and Zone > DNS > Edit:
+///
+///    read -rs T && printf %s "$T" | kubectl exec -i -n secrets openbao-0 -- \
+///      bao kv put secret/corral-cloudflare api-token=- ; unset T
+///
 /// In VoidAuth's UI: create the `corral-users` and `corral-admins` groups and assign users.
 module chart
 
@@ -60,6 +67,16 @@ hostKeyExternalSecret =
     }
   }.resource
 
+cloudflareExternalSecret =
+  new ExternalSecret {
+    name = app.cloudflareSecretName
+    secrets {
+      ["corral-cloudflare"] {
+        "api-token"
+      }
+    }
+  }.resource
+
 oidcExternalSecret =
   new ExternalSecret {
     name = app.oidcSecretName
@@ -75,6 +92,7 @@ output {
     keysExternalSecret
     hostKeyExternalSecret
     oidcExternalSecret
+    cloudflareExternalSecret
     for (_, resource in import*("manifests/**.pkl")) {
       resource
     }

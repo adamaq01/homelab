@@ -16,6 +16,15 @@ hostKeySecretName: String = "corral-host-key"
 
 oidcSecretName: String = "corral-oidc"
 
+cloudflareSecretName: String = "corral-cloudflare"
+
+cloudflareAccountId: String = "3c68e4e48439187a9566d87c7468e0f6"
+
+cloudflareZoneId: String = "ea4dcb611a078df33b9b4450e7de0ca1"
+
+/// The Zero Trust team, `<team>.cloudflareaccess.com`.
+cloudflareTeam: String = "adamaq01"
+
 /// The KV v2 mount holding users' credentials, kept apart from `secret/` so the External Secrets
 /// role (read on `secret/data/*`) cannot read them.
 vaultMount: String = "corral"
@@ -123,6 +132,19 @@ values: Dynamic = new {
   }
   reach {
     addressPool = "default"
+  }
+  tunnel {
+    cloudflare {
+      enabled = true
+      accountId = cloudflareAccountId
+      zoneId = cloudflareZoneId
+      // The zone itself: Universal SSL covers only one level under it.
+      domain = module.rootDomain
+      apiToken {
+        existingSecret = cloudflareSecretName
+        key = "api-token"
+      }
+    }
   }
   catalog {
     images {

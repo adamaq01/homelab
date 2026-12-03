@@ -209,6 +209,17 @@ spec {
               ["OIDC_opkssh_CLIENT_SKIP_CONSENT"] = "true"
               ["OIDC_opkssh_CLIENT_GROUPS"] = "corral-users,corral-admins"
 
+              // Cloudflare Access's login for the public hostnames and WARP enrollment of
+              // Corral's sandboxes, set up as an OpenID Connect login method in Zero Trust.
+              ["OIDC_cloudflareaccess_CLIENT_DISPLAY_NAME"] = "Cloudflare Access"
+              ["OIDC_cloudflareaccess_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "cloudflare-access-client-secret"
+              }
+              ["OIDC_cloudflareaccess_CLIENT_REDIRECT_URLS"] =
+                "https://\(corral.cloudflareTeam).cloudflareaccess.com/cdn-cgi/access/callback"
+              ["OIDC_cloudflareaccess_CLIENT_GROUPS"] = "corral-users,corral-admins"
+
               ["OIDC_rustfs_CLIENT_DISPLAY_NAME"] = "RustFS"
               ["OIDC_rustfs_CLIENT_HOMEPAGE_URL"] = "https://\(rustfs.hostname)"
               ["OIDC_rustfs_CLIENT_SECRET"] {
