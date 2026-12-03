@@ -22,6 +22,7 @@ import "@k8s/api/core/v1/Service.pkl"
 import "@k8s/api/apps/v1/Deployment.pkl"
 import "@k8s/api/rbac/v1/ClusterRole.pkl"
 import "@k8s/api/rbac/v1/ClusterRoleBinding.pkl"
+import "@k8s/api/rbac/v1/RoleBinding.pkl"
 import "@gateway-api/HTTPRoute.pkl"
 import "app.pkl"
 import ".../utils/ExternalSecret.pkl"
@@ -64,6 +65,74 @@ clusterRole: ClusterRole = new {
       apiGroups { "metrics.k8s.io" }
       resources { "pods" }
       verbs { "get"; "list" }
+    }
+    // Restart deletes the pod for its controller to replace; rollout restart patches the workload.
+    new {
+      apiGroups { "" }
+      resources { "pods" }
+      verbs { "delete" }
+    }
+    new {
+      apiGroups { "apps" }
+      resources { "deployments"; "statefulsets"; "daemonsets" }
+      verbs { "patch" }
+    }
+  }
+}
+
+/// Namespaces whose pods hold no credentials beyond their own app's, where Dozzle's shell may
+/// exec. Anywhere else a pod carries cluster-wide rights or other apps' secrets.
+local shellNamespaces = List(
+  "home-assistant",
+  "homebox",
+  "media",
+  "music-assistant",
+  "music-assistant-alexa-skill",
+  "tunet",
+  "wallos",
+  "cliproxyapi",
+  "litellm",
+  "agentgateway",
+  "vllm-sr",
+  "observability",
+  "corral",
+  "assets",
+)
+
+local shellRoleName = "pod-shell-role"
+
+shellClusterRole: ClusterRole = new {
+  metadata {
+    name = shellRoleName
+  }
+  rules {
+    new {
+      apiGroups { "" }
+      resources { "pods/exec"; "pods/attach" }
+      verbs { "create"; "get" }
+    }
+  }
+}
+
+shellRoleBindings: Listing<RoleBinding> = new {
+  for (ns in shellNamespaces) {
+    new {
+      metadata {
+        name = "dozzle-pod-shell"
+        namespace = ns
+      }
+      subjects {
+        new {
+          kind = "ServiceAccount"
+          name = saName
+          namespace = app.namespace
+        }
+      }
+      roleRef {
+        kind = "ClusterRole"
+        name = shellRoleName
+        apiGroup = "rbac.authorization.k8s.io"
+      }
     }
   }
 }
@@ -147,6 +216,8 @@ deployment: Deployment = new {
                 }
               }
               new { name = "DOZZLE_AUTH_OIDC_NAME"; value = "VoidAuth" }
+              new { name = "DOZZLE_ENABLE_ACTIONS"; value = "true" }
+              new { name = "DOZZLE_ENABLE_SHELL"; value = "true" }
             }
             volumeMounts {
               new { name = "data"; mountPath = "/data" }
@@ -229,6 +300,8 @@ output {
     serviceAccount
     clusterRole
     clusterRoleBinding
+    shellClusterRole
+    ...shellRoleBindings
     pvc
     deployment
     service
