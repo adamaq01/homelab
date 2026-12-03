@@ -239,7 +239,7 @@ spec {
                 key = "dozzle-client-secret"
               }
               ["OIDC_dozzle_CLIENT_REDIRECT_URLS"] = "https://\(dozzle.hostname)/api/auth/callback"
-              ["OIDC_dozzle_CLIENT_GROUPS"] = "dozzle_all,dozzle-viewers"
+              ["OIDC_dozzle_CLIENT_GROUPS"] = "dozzle-users,dozzle-admins"
             } |> envMapToListing
         }
       }
