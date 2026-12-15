@@ -2,14 +2,12 @@ extends ".../app.pkl"
 
 // We run a fork (https://github.com/adamaq01/tns-csi) of the upstream driver, published to GHCR
 // under this account rather than upstream's Docker Hub namespace. The fork adds hostname
-// resolution for the NVMe-oF `server` address (upstream/nvme-cli only accept a literal IP) and a
-// configurable node.dnsPolicy (see below).
+// resolution for the NVMe-oF `server` address (upstream/nvme-cli only accept a literal IP), a
+// configurable node.dnsPolicy (see below), and binds every subsystem to all of TrueNAS's NVMe-oF
+// ports: lantea reaches TrueNAS only through the virtual-link port, the other nodes only through
+// the LAN one.
 // renovate: datasource=docker packageName=ghcr.io/adamaq01/charts/tns-csi-driver
-local version = "0.17.6-fork.3"
-
-// The chart's own templates place every resource in `.Values.namespace` (default
-// "kube-system"), not `.Release.Namespace`, so both this Application's destination and the
-// chart value below must be set to match.
+local version = "0.24.1-fork.1"
 
 // Referenced cross-app by anything that wants NVMe-oF storage (e.g. `dozzle/chart.pkl`,
 // `jellyfin/app.pkl`), which must set it explicitly since it isn't the cluster's default.
@@ -28,7 +26,6 @@ source {
   path = null
   helm {
     valuesObject = new {
-      namespace = "tns-csi"
       truenas {
         url = "wss://\(module.nasDomain)/api/current"
         skipTLSVerify = true
@@ -45,6 +42,10 @@ source {
         // no need to pin this DaemonSet's pods to a particular node or route through CoreDNS.
         // Fall back to the host's own resolver for the `server` domain name below.
         dnsPolicy = "Default"
+        // Keeps reconnecting through a TrueNAS reboot or network outage of up to 10 minutes
+        // instead of failing I/O, which aborts the ext4 filesystem on top and needs a node reboot
+        // to recover. Also bounds how long a drain can block on an unreachable TrueNAS.
+        nvmeCtrlLossTimeout = 600
       }
       storageClasses {
         new {
