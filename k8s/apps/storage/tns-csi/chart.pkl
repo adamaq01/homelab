@@ -1,0 +1,18 @@
+/// TrueNAS API credentials for the driver: the `tns-csi` TrueNAS user (Full Admin, API key only,
+/// no password login) and its key.
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv put secret/tns-csi \
+///      url=wss://<nas domain>/api/current \
+///      username=tns-csi \
+///      api-key=-   # the key on stdin
+amends ".../utils/ExternalSecret.pkl"
+
+name = "tns-csi-credentials"
+
+secrets {
+  ["tns-csi"] {
+    "url"
+    "username"
+    "api-key"
+  }
+}

@@ -1,5 +1,7 @@
 extends ".../app.pkl"
 
+import "@argocd/Application.pkl"
+
 // We run a fork (https://github.com/adamaq01/tns-csi) of the upstream driver, published to GHCR
 // under this account rather than upstream's Docker Hub namespace. The fork adds hostname
 // resolution for the NVMe-oF `server` address (upstream/nvme-cli only accept a literal IP), a
@@ -19,104 +21,106 @@ nvmeofStorageClassName: String = "tns-csi-nvmeof"
 postgresStorageClassName: String = "tns-csi-nvmeof-postgres"
 
 // Published as an OCI artifact rather than a classic Helm repo index.
-source {
-  repoURL = "ghcr.io/adamaq01/charts"
-  chart = "tns-csi-driver"
-  targetRevision = version
-  path = null
-  helm {
-    valuesObject = new {
-      truenas {
-        url = "wss://\(module.nasDomain)/api/current"
-        skipTLSVerify = true
-        // Manually created for now
-        existingSecret = "tns-csi-credentials"
-      }
-      node {
-        // iSCSI isn't used (NVMe-oF only), keeping /etc/iscsi out of the DaemonSet entirely, so
-        // the Talos iscsi-tools extension isn't a dependency for this driver.
-        iscsi {
-          enabled = false
+sources = new Listing {
+  new Application.ComparedToSource {
+    repoURL = "ghcr.io/adamaq01/charts"
+    chart = "tns-csi-driver"
+    targetRevision = version
+    path = null
+    helm {
+      valuesObject = new {
+        truenas {
+          url = "wss://\(module.nasDomain)/api/current"
+          skipTLSVerify = true
+          existingSecret = "tns-csi-credentials"
         }
-        // TrueNAS's NVMe-oF port is reachable from every node's general-LAN address, so there's
-        // no need to pin this DaemonSet's pods to a particular node or route through CoreDNS.
-        // Fall back to the host's own resolver for the `server` domain name below.
-        dnsPolicy = "Default"
-        // Keeps reconnecting through a TrueNAS reboot or network outage of up to 10 minutes
-        // instead of failing I/O, which aborts the ext4 filesystem on top and needs a node reboot
-        // to recover. Also bounds how long a drain can block on an unreachable TrueNAS.
-        nvmeCtrlLossTimeout = 600
-      }
-      storageClasses {
-        new {
-          name = module.nvmeofStorageClassName
-          enabled = true
-          protocol = "nvmeof"
-          isDefault = false
-          pool = "k8s"
-          // Resolved by the fork's driver at connect time; nvme-cli itself only accepts a
-          // literal IP, so a stock/upstream build of tns-csi cannot use a hostname here.
-          server = module.nasDomain
-          transport = "tcp"
-          port = "4420"
-          fsType = "ext4"
-          // Retain rather than Delete: a deleted PVC (whether by mistake, or because ArgoCD prunes
-          // it along with the rest of an app being removed) leaves the underlying TrueNAS zvol
-          // behind as a "Released" PV instead of deleting real data. Trades needing to manually
-          // clean up the zvol (and the stale PV object) after an intentional PVC deletion, for not
-          // silently losing data on an unintentional one.
-          reclaimPolicy = "Retain"
-          volumeBindingMode = "Immediate"
-          allowVolumeExpansion = true
-          // Otherwise zvols are named after the PV's own generated UUID, which is unreadable from
-          // the TrueNAS UI. Requires no cluster-side wiring: the chart's provisioner sidecar
-          // already runs with `--extra-create-metadata`, which is what makes the PVC name/
-          // namespace available to the driver in the first place.
-          nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
-          parameters {
-            zfs {
-              compression = "lz4"
-              volblocksize = "64K"
-              sparse = "true"
-              sync = "disabled"
+        node {
+          // iSCSI isn't used (NVMe-oF only), keeping /etc/iscsi out of the DaemonSet entirely, so
+          // the Talos iscsi-tools extension isn't a dependency for this driver.
+          iscsi {
+            enabled = false
+          }
+          // TrueNAS's NVMe-oF port is reachable from every node's general-LAN address, so there's
+          // no need to pin this DaemonSet's pods to a particular node or route through CoreDNS.
+          // Fall back to the host's own resolver for the `server` domain name below.
+          dnsPolicy = "Default"
+          // Keeps reconnecting through a TrueNAS reboot or network outage of up to 10 minutes
+          // instead of failing I/O, which aborts the ext4 filesystem on top and needs a node reboot
+          // to recover. Also bounds how long a drain can block on an unreachable TrueNAS.
+          nvmeCtrlLossTimeout = 600
+        }
+        storageClasses {
+          new {
+            name = module.nvmeofStorageClassName
+            enabled = true
+            protocol = "nvmeof"
+            isDefault = false
+            pool = "k8s"
+            // Resolved by the fork's driver at connect time; nvme-cli itself only accepts a
+            // literal IP, so a stock/upstream build of tns-csi cannot use a hostname here.
+            server = module.nasDomain
+            transport = "tcp"
+            port = "4420"
+            fsType = "ext4"
+            // Retain rather than Delete: a deleted PVC (whether by mistake, or because ArgoCD prunes
+            // it along with the rest of an app being removed) leaves the underlying TrueNAS zvol
+            // behind as a "Released" PV instead of deleting real data. Trades needing to manually
+            // clean up the zvol (and the stale PV object) after an intentional PVC deletion, for not
+            // silently losing data on an unintentional one.
+            reclaimPolicy = "Retain"
+            volumeBindingMode = "Immediate"
+            allowVolumeExpansion = true
+            // Otherwise zvols are named after the PV's own generated UUID, which is unreadable from
+            // the TrueNAS UI. Requires no cluster-side wiring: the chart's provisioner sidecar
+            // already runs with `--extra-create-metadata`, which is what makes the PVC name/
+            // namespace available to the driver in the first place.
+            nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
+            parameters {
+              zfs {
+                compression = "lz4"
+                volblocksize = "64K"
+                sparse = "true"
+                sync = "disabled"
+              }
             }
           }
-        }
-        new {
-          name = module.postgresStorageClassName
-          enabled = true
-          protocol = "nvmeof"
-          isDefault = false
-          pool = "k8s"
-          server = module.nasDomain
-          transport = "tcp"
-          port = "4420"
-          fsType = "ext4"
-          reclaimPolicy = "Retain"
-          volumeBindingMode = "Immediate"
-          allowVolumeExpansion = true
-          nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
-          parameters {
-            zfs {
-              compression = "lz4"
-              // Matches Postgres's own page size (8KB): the general class's 64K volblocksize means
-              // every single-page write Postgres does (each WAL flush, each heap/index page) turns
-              // into a 64K read-modify-write on the zvol, amplifying both write volume and latency.
-              volblocksize = "8K"
-              sparse = "true"
-              // Unlike the general class, left at ZFS's default (respects the client's own fsync
-              // calls) rather than "disabled": Postgres relies on fsync completing before it
-              // acknowledges a commit (WAL durability). "disabled" makes those fsyncs return
-              // immediately without hitting stable storage, so a node crash/power loss can silently
-              // lose the last few seconds of committed transactions — an acceptable trade for other
-              // workloads' throughput, not for a database's durability guarantee.
-              sync = "standard"
+          new {
+            name = module.postgresStorageClassName
+            enabled = true
+            protocol = "nvmeof"
+            isDefault = false
+            pool = "k8s"
+            server = module.nasDomain
+            transport = "tcp"
+            port = "4420"
+            fsType = "ext4"
+            reclaimPolicy = "Retain"
+            volumeBindingMode = "Immediate"
+            allowVolumeExpansion = true
+            nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
+            parameters {
+              zfs {
+                compression = "lz4"
+                // Matches Postgres's own page size (8KB): the general class's 64K volblocksize means
+                // every single-page write Postgres does (each WAL flush, each heap/index page) turns
+                // into a 64K read-modify-write on the zvol, amplifying both write volume and latency.
+                volblocksize = "8K"
+                sparse = "true"
+                // Unlike the general class, left at ZFS's default (respects the client's own fsync
+                // calls) rather than "disabled": Postgres relies on fsync completing before it
+                // acknowledges a commit (WAL durability). "disabled" makes those fsyncs return
+                // immediately without hitting stable storage, so a node crash/power loss can silently
+                // lose the last few seconds of committed transactions — an acceptable trade for other
+                // workloads' throughput, not for a database's durability guarantee.
+                sync = "standard"
+              }
             }
           }
         }
       }
     }
   }
+  module.directorySource
 }
 
 application {
