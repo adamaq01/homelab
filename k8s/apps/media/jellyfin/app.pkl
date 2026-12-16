@@ -63,10 +63,7 @@ sources = new Listing {
             storageClass = tns_csi.nvmeofStorageClassName
             size = "20Gi"
           }
-          // Local bulk media storage isn't wired up yet (see `docs/architecture.md`'s "Open /
-          // undecided" section: `tns-csi` only serves NVMe-oF today, not the plain NFS share
-          // bulk media needs), so this falls back to an emptyDir. The remote seedbox mounted
-          // below is the only media source for now.
+          // The library is TrueNAS's `media` dataset, mounted below over NFS instead.
           media {
             enabled = false
           }
@@ -185,9 +182,13 @@ sources = new Listing {
             }
           }
         }
-        // Extra mount on Jellyfin's own (chart-defined) container, receiving the sidecar's FUSE
-        // mount above.
+        // Extra mounts on Jellyfin's own (chart-defined) container: the media library, and the
+        // sidecar's FUSE mount above.
         volumeMounts {
+          new {
+            name = "library"
+            mountPath = "/media/library"
+          }
           new {
             name = "seedbox-mount"
             mountPath = "/media/seedbox"
@@ -196,6 +197,8 @@ sources = new Listing {
         }
         // Extra volumes shared with the two containers above.
         volumes {
+          // Also shared over SMB as `media`; the export maps every write to TrueNAS's `apps` user.
+          new { name = "library"; nfs { server = module.nasDomain; path = "/mnt/slow/media" } }
           new { name = "rclone-config"; emptyDir {} }
           new { name = "seedbox-mount"; emptyDir {} }
           new { name = "fuse"; hostPath { path = "/dev/fuse"; type = "CharDevice" } }
