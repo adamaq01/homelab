@@ -11,6 +11,9 @@ import "@argocd/Application.pkl"
 // renovate: datasource=docker packageName=ghcr.io/adamaq01/charts/tns-csi-driver
 local version = "0.24.1-fork.1"
 
+// App state lives in zvols under fast/k8s, served over NVMe-oF. App libraries (data an app owns
+// and nobody browses, too big or too shared for a block volume) live in datasets under
+// fast/apps or slow/apps, served over NFS by the `tns-nfs-fast` and `tns-nfs-slow` classes.
 // Referenced cross-app by anything that wants NVMe-oF storage (e.g. `dozzle/chart.pkl`,
 // `jellyfin/app.pkl`), which must set it explicitly since it isn't the cluster's default.
 nvmeofStorageClassName: String = "tns-csi-nvmeof"
@@ -55,19 +58,19 @@ sources = new Listing {
             enabled = true
             protocol = "nvmeof"
             isDefault = false
-            pool = "k8s"
+            pool = "fast"
+            parentDataset = "k8s"
             // Resolved by the fork's driver at connect time; nvme-cli itself only accepts a
             // literal IP, so a stock/upstream build of tns-csi cannot use a hostname here.
             server = module.nasDomain
             transport = "tcp"
             port = "4420"
             fsType = "ext4"
-            // Retain rather than Delete: a deleted PVC (whether by mistake, or because ArgoCD prunes
-            // it along with the rest of an app being removed) leaves the underlying TrueNAS zvol
-            // behind as a "Released" PV instead of deleting real data. Trades needing to manually
-            // clean up the zvol (and the stale PV object) after an intentional PVC deletion, for not
-            // silently losing data on an unintentional one.
-            reclaimPolicy = "Retain"
+            // A deleted PVC (by mistake, or pruned by ArgoCD with the rest of its app) removes its PV
+            // but keeps the zvol on TrueNAS: re-creating a PVC with the same name and namespace
+            // picks the same zvol back up. Intentionally deleted volumes are cleaned up in TrueNAS.
+            reclaimPolicy = "Delete"
+            deleteStrategy = "retain"
             volumeBindingMode = "Immediate"
             allowVolumeExpansion = true
             // Otherwise zvols are named after the PV's own generated UUID, which is unreadable from
@@ -89,12 +92,14 @@ sources = new Listing {
             enabled = true
             protocol = "nvmeof"
             isDefault = false
-            pool = "k8s"
+            pool = "fast"
+            parentDataset = "k8s"
             server = module.nasDomain
             transport = "tcp"
             port = "4420"
             fsType = "ext4"
-            reclaimPolicy = "Retain"
+            reclaimPolicy = "Delete"
+            deleteStrategy = "retain"
             volumeBindingMode = "Immediate"
             allowVolumeExpansion = true
             nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
@@ -113,6 +118,33 @@ sources = new Listing {
                 // lose the last few seconds of committed transactions — an acceptable trade for other
                 // workloads' throughput, not for a database's durability guarantee.
                 sync = "standard"
+              }
+            }
+          }
+          for (tier in List("fast", "slow")) {
+            new {
+              name = "tns-nfs-\(tier)"
+              enabled = true
+              protocol = "nfs"
+              isDefault = false
+              pool = tier
+              parentDataset = "apps"
+              server = module.nasDomain
+              reclaimPolicy = "Delete"
+              deleteStrategy = "retain"
+              volumeBindingMode = "Immediate"
+              allowVolumeExpansion = true
+              nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
+              parameters {
+                // Exports are mounted with root mapped to root, so only the nodes may mount them:
+                // the LAN addresses of asuras, lantea and sateda, and lantea's virtual link.
+                nfsNetworks = "192.168.2.5/32,192.168.2.6/32,192.168.2.7/32,10.0.10.2/32"
+                zfs {
+                  compression = "lz4"
+                  when (tier == "slow") {
+                    recordsize = "1M"
+                  }
+                }
               }
             }
           }
