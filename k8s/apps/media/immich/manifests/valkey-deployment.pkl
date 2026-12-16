@@ -1,0 +1,52 @@
+amends "@k8s/api/apps/v1/Deployment.pkl"
+
+// renovate: datasource=docker packageName=docker.io/valkey/valkey
+local version = "9.2.2-alpine"
+
+local appLabel = "immich-valkey"
+
+metadata {
+  name = appLabel
+}
+
+spec {
+  selector {
+    matchLabels {
+      ["app"] = appLabel
+    }
+  }
+  template {
+    metadata {
+      labels {
+        ["app"] = appLabel
+      }
+    }
+    spec {
+      securityContext {
+        runAsUser = 999
+        runAsGroup = 999
+        runAsNonRoot = true
+        seccompProfile {
+          type = "RuntimeDefault"
+        }
+      }
+      containers {
+        new {
+          name = "valkey"
+          image = "docker.io/valkey/valkey:\(version)"
+          // Only Immich's job queues, which it rebuilds: no persistence.
+          args { "--save"; ""; "--appendonly"; "no" }
+          ports {
+            new { containerPort = 6379 }
+          }
+          securityContext {
+            allowPrivilegeEscalation = false
+            capabilities {
+              drop { "ALL" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

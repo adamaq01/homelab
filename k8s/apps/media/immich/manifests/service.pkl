@@ -1,0 +1,21 @@
+amends "@k8s/api/core/v1/Service.pkl"
+
+import ".../app.pkl"
+
+metadata {
+  name = "immich-server"
+}
+
+spec {
+  type = "ClusterIP"
+  selector {
+    ["app"] = "immich-server"
+  }
+  ports {
+    new {
+      port = app.serverPort
+      targetPort = app.serverPort
+      protocol = "TCP"
+    }
+  }
+}

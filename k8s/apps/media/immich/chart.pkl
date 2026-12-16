@@ -1,0 +1,78 @@
+/// Immich (<https://immich.app>), photo and video library for everyone, with mobile backup.
+///
+/// Originals (uploads, the library, profile pictures and Immich's own database dumps) are an app
+/// library on `tns-nfs-slow`. Thumbnails and transcoded videos, which Immich can rebuild, sit on a
+/// `tns-nfs-fast` dataset mounted over their folders. Postgres runs through CNPG on the VectorChord
+/// image, as superuser because Immich manages its extensions and dumps with `pg_dumpall`.
+///
+/// Settings come from the config file below, so they are read-only in Immich's admin UI. Sign-in
+/// is VoidAuth only: the client is open to `immich-users` and `immich-admins`, and Immich reads the
+/// role from the `immich_role` claim on every login. In VoidAuth, give `immich-admins` the custom
+/// claim `immich_role` = `admin` and `immich-users` `immich_role` = `user` (the alphabetically
+/// first group wins, so admins stay admins), before the first sign-in.
+///
+/// Seed once with:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv patch secret/voidauth \
+///      immich-client-secret=<random string, e.g. `openssl rand -hex 32`>
+module chart
+
+import ".../utils/ExternalSecret.pkl"
+import ".../identity/voidauth/app.pkl" as voidauth
+import "app.pkl"
+
+local config = new Dynamic {
+  server {
+    externalDomain = "https://\(app.hostname)"
+  }
+  passwordLogin {
+    enabled = false
+  }
+  oauth {
+    enabled = true
+    autoRegister = true
+    autoLaunch = true
+    buttonText = "Sign in with VoidAuth"
+    issuerUrl = "https://\(voidauth.hostname)/oidc"
+    clientId = "immich"
+    clientSecret = "{{ .clientSecret }}"
+    scope = "openid email profile"
+    roleClaim = "immich_role"
+    // VoidAuth only accepts http(s) redirects; Immich bounces this one to `app.immich://`.
+    mobileOverrideEnabled = true
+    mobileRedirectUri = "https://\(app.hostname)/api/oauth/mobile-redirect"
+  }
+}
+
+secretsExternalSecret =
+  (new ExternalSecret {
+    name = app.secretName
+    secrets {
+      ["voidauth"] {
+        "immich-client-secret"
+      }
+    }
+  }.resource) {
+    spec {
+      target {
+        template {
+          engineVersion = "v2"
+          data {
+            ["immich.json"] =
+              new JsonRenderer {}.renderValue(config)
+                .replaceAll("{{ .clientSecret }}", "{{ index . \"immich-client-secret\" }}")
+          }
+        }
+      }
+    }
+  }
+
+output {
+  value = new Listing {
+    secretsExternalSecret
+    for (_, resource in import*("manifests/**.pkl")) {
+      resource
+    }
+  }
+  renderer = new YamlRenderer { isStream = true }
+}

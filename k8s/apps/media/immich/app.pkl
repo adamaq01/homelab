@@ -1,0 +1,10 @@
+extends ".../app.pkl"
+
+hostname: String = "photos.\(module.rootDomain)"
+
+dbClusterName: String = "immich-db"
+
+/// Holds Immich's config file, which embeds its VoidAuth OIDC client secret.
+secretName: String = "immich-secrets"
+
+serverPort: Int = 2283

@@ -1,0 +1,15 @@
+amends "@k8s/api/core/v1/PersistentVolumeClaim.pkl"
+
+metadata {
+  name = "immich-library"
+}
+
+spec {
+  accessModes { "ReadWriteMany" }
+  storageClassName = "tns-nfs-slow"
+  resources {
+    requests {
+      ["storage"] = "1Ti"
+    }
+  }
+}

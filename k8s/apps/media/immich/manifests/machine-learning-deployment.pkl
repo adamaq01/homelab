@@ -1,0 +1,73 @@
+amends "@k8s/api/apps/v1/Deployment.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/immich-app/immich-machine-learning
+local version = "v3.4.3"
+
+local appLabel = "immich-machine-learning"
+
+metadata {
+  name = appLabel
+}
+
+spec {
+  selector {
+    matchLabels {
+      ["app"] = appLabel
+    }
+  }
+  strategy {
+    // ReadWriteOnce model cache.
+    type = "Recreate"
+  }
+  template {
+    metadata {
+      labels {
+        ["app"] = appLabel
+      }
+    }
+    spec {
+      securityContext {
+        runAsUser = 1000
+        runAsGroup = 1000
+        runAsNonRoot = true
+        fsGroup = 1000
+        fsGroupChangePolicy = "OnRootMismatch"
+        seccompProfile {
+          type = "RuntimeDefault"
+        }
+      }
+      containers {
+        new {
+          name = "immich-machine-learning"
+          image = "ghcr.io/immich-app/immich-machine-learning:\(version)"
+          ports {
+            new { containerPort = 3003 }
+          }
+          env {
+            new { name = "MACHINE_LEARNING_CACHE_FOLDER"; value = "/cache" }
+            // Model libraries also write under $HOME.
+            new { name = "HOME"; value = "/cache" }
+          }
+          securityContext {
+            allowPrivilegeEscalation = false
+            capabilities {
+              drop { "ALL" }
+            }
+          }
+          volumeMounts {
+            new { name = "cache"; mountPath = "/cache" }
+          }
+          readinessProbe {
+            httpGet {
+              path = "/ping"
+              port = 3003
+            }
+          }
+        }
+      }
+      volumes {
+        new { name = "cache"; persistentVolumeClaim { claimName = import("pvc-model-cache.pkl").metadata.name!! } }
+      }
+    }
+  }
+}
