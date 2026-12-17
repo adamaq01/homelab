@@ -1,0 +1,59 @@
+/// RomM (<https://romm.app>), a web library and player for retro game ROMs. One container
+/// (gunicorn, nginx and an embedded Valkey under s6), Postgres through CNPG.
+///
+/// The ROM library is the `slow/games` dataset (also the SMB share `games`), mounted over NFS and
+/// laid out as `roms/<platform>/` and `bios/<platform>/` (RomM's structure A). Covers, saves,
+/// states, `config.yml` and Valkey's data live on one NVMe-oF volume.
+///
+/// Sign-in is VoidAuth only (local login and the first-boot wizard are off): the client is open
+/// to `romm-users` and `romm-admins`, and RomM maps `romm-admins` to its Admin role on every
+/// login. Create both groups in VoidAuth's UI before the first sign-in.
+///
+/// Seed once with:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv put secret/romm \
+///      auth-secret-key=<`openssl rand -hex 32`> \
+///      igdb-client-id=<Twitch developer app's client ID> \
+///      igdb-client-secret=<its client secret> \
+///      screenscraper-user=<screenscraper.fr username> \
+///      screenscraper-password=<its password> \
+///      steamgriddb-api-key=<steamgriddb.com, Preferences, API> \
+///      retroachievements-api-key=<retroachievements.org, Settings, Web API Key>
+///
+/// And add this app's VoidAuth OIDC client secret to the existing `secret/voidauth` path:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv patch secret/voidauth \
+///      romm-client-secret=<random string, e.g. `openssl rand -hex 32`>
+module chart
+
+import ".../utils/ExternalSecret.pkl"
+import "app.pkl"
+
+secretsExternalSecret =
+  new ExternalSecret {
+    name = app.secretName
+    secrets {
+      ["romm"] {
+        "auth-secret-key"
+        "igdb-client-id"
+        "igdb-client-secret"
+        "screenscraper-user"
+        "screenscraper-password"
+        "steamgriddb-api-key"
+        "retroachievements-api-key"
+      }
+      ["voidauth"] {
+        "romm-client-secret"
+      }
+    }
+  }.resource
+
+output {
+  value = new Listing {
+    secretsExternalSecret
+    for (_, resource in import*("manifests/**.pkl")) {
+      resource
+    }
+  }
+  renderer = new YamlRenderer { isStream = true }
+}

@@ -1,0 +1,8 @@
+extends ".../app.pkl"
+
+hostname: String = "romm.\(module.rootDomain)"
+
+dbClusterName: String = "romm-db"
+
+/// Holds RomM's `ROMM_AUTH_SECRET_KEY` and its VoidAuth OIDC client secret.
+secretName: String = "romm-secrets"

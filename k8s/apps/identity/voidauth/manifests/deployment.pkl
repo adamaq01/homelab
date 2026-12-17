@@ -13,6 +13,7 @@ import ".../ai/agentgateway/app.pkl" as agentgateway
 import ".../ai/corral/app.pkl" as corral
 import ".../storage/rustfs/app.pkl" as rustfs
 import ".../observability/dozzle/app.pkl" as dozzle
+import ".../games/romm/app.pkl" as romm
 import "@k8s/api/core/v1/EnvVar.pkl"
 
 // renovate: datasource=docker packageName=voidauth/voidauth
@@ -240,6 +241,16 @@ spec {
               }
               ["OIDC_dozzle_CLIENT_REDIRECT_URLS"] = "https://\(dozzle.hostname)/api/auth/callback"
               ["OIDC_dozzle_CLIENT_GROUPS"] = "dozzle-users,dozzle-admins"
+
+              ["OIDC_romm_CLIENT_DISPLAY_NAME"] = "RomM"
+              ["OIDC_romm_CLIENT_HOMEPAGE_URL"] = "https://\(romm.hostname)"
+              ["OIDC_romm_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "romm-client-secret"
+              }
+              ["OIDC_romm_CLIENT_REDIRECT_URLS"] = "https://\(romm.hostname)/api/oauth/openid"
+              ["OIDC_romm_CLIENT_POST_LOGOUT_URLS"] = "https://\(romm.hostname)"
+              ["OIDC_romm_CLIENT_GROUPS"] = "romm-users,romm-admins"
             } |> envMapToListing
         }
       }

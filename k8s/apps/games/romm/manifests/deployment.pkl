@@ -1,0 +1,175 @@
+amends "@k8s/api/apps/v1/Deployment.pkl"
+
+import ".../app.pkl"
+import ".../identity/voidauth/app.pkl" as voidauth
+
+// renovate: datasource=docker packageName=rommapp/romm
+local version = "5.5.2"
+
+local appLabel = "romm"
+
+local dataClaimName = import("pvc.pkl").metadata.name!!
+
+metadata {
+  name = "romm"
+}
+
+spec {
+  selector {
+    matchLabels {
+      ["app"] = appLabel
+    }
+  }
+  strategy {
+    // ReadWriteOnce data volume, and the embedded Valkey and migrations assume one instance.
+    type = "Recreate"
+  }
+  template {
+    metadata {
+      labels {
+        ["app"] = appLabel
+      }
+    }
+    spec {
+      // The `romm` Service would inject `ROMM_PORT=tcp://<ip>:8080`, which RomM reads as its own
+      // listen port and nginx then refuses.
+      enableServiceLinks = false
+      securityContext {
+        // The image's own `romm` user. `fsGroup` makes the data volume's root-owned ext4
+        // filesystem writable to it; the library's export maps every write to `apps` anyway.
+        runAsUser = 1000
+        runAsGroup = 1000
+        runAsNonRoot = true
+        fsGroup = 1000
+        fsGroupChangePolicy = "OnRootMismatch"
+      }
+      containers {
+        new {
+          name = "romm"
+          image = "rommapp/romm:\(version)"
+          ports {
+            new { containerPort = 8080 }
+          }
+          env {
+            new { name = "TZ"; value = "Europe/Paris" }
+            new { name = "ROMM_BASE_URL"; value = "https://\(app.hostname)" }
+            new { name = "ROMM_SESSION_SECURE_COOKIE"; value = "true" }
+            new {
+              name = "ROMM_AUTH_SECRET_KEY"
+              valueFrom { secretKeyRef { name = app.secretName; key = "auth-secret-key" } }
+            }
+
+            new { name = "ROMM_DB_DRIVER"; value = "postgresql" }
+            new { name = "DB_HOST"; value = "\(app.dbClusterName)-rw" }
+            new { name = "DB_PORT"; value = "5432" }
+            new {
+              name = "DB_NAME"
+              valueFrom { secretKeyRef { name = "\(app.dbClusterName)-app"; key = "dbname" } }
+            }
+            new {
+              name = "DB_USER"
+              valueFrom { secretKeyRef { name = "\(app.dbClusterName)-app"; key = "user" } }
+            }
+            new {
+              name = "DB_PASSWD"
+              valueFrom { secretKeyRef { name = "\(app.dbClusterName)-app"; key = "password" } }
+            }
+
+            // Only VoidAuth accounts can sign in, and the first `romm-admins` login becomes the
+            // admin instead of the setup wizard creating a local one.
+            new { name = "DISABLE_USERPASS_LOGIN"; value = "true" }
+            new { name = "DISABLE_SETUP_WIZARD"; value = "true" }
+            new { name = "OIDC_ENABLED"; value = "true" }
+            new { name = "OIDC_AUTOLOGIN"; value = "true" }
+            new { name = "OIDC_PROVIDER"; value = "voidauth" }
+            new { name = "OIDC_CLIENT_ID"; value = "romm" }
+            new {
+              name = "OIDC_CLIENT_SECRET"
+              valueFrom { secretKeyRef { name = app.secretName; key = "romm-client-secret" } }
+            }
+            new { name = "OIDC_REDIRECT_URI"; value = "https://\(app.hostname)/api/oauth/openid" }
+            new { name = "OIDC_SERVER_APPLICATION_URL"; value = "https://\(voidauth.hostname)/oidc" }
+            new {
+              name = "OIDC_SERVER_METADATA_URL"
+              value = "https://\(voidauth.hostname)/oidc/.well-known/openid-configuration"
+            }
+            // Also adds `groups` to the requested scopes. A login without a mapped group is
+            // refused, on top of the VoidAuth client's own group restriction.
+            new { name = "OIDC_CLAIM_ROLES"; value = "groups" }
+            new { name = "OIDC_ROLE_ADMIN"; value = "romm-admins" }
+            new { name = "OIDC_ROLE_VIEWER"; value = "romm-users" }
+
+            new {
+              name = "IGDB_CLIENT_ID"
+              valueFrom { secretKeyRef { name = app.secretName; key = "igdb-client-id" } }
+            }
+            new {
+              name = "IGDB_CLIENT_SECRET"
+              valueFrom { secretKeyRef { name = app.secretName; key = "igdb-client-secret" } }
+            }
+            new {
+              name = "SCREENSCRAPER_USER"
+              valueFrom { secretKeyRef { name = app.secretName; key = "screenscraper-user" } }
+            }
+            new {
+              name = "SCREENSCRAPER_PASSWORD"
+              valueFrom { secretKeyRef { name = app.secretName; key = "screenscraper-password" } }
+            }
+            new {
+              name = "STEAMGRIDDB_API_KEY"
+              valueFrom { secretKeyRef { name = app.secretName; key = "steamgriddb-api-key" } }
+            }
+            new {
+              name = "RETROACHIEVEMENTS_API_KEY"
+              valueFrom { secretKeyRef { name = app.secretName; key = "retroachievements-api-key" } }
+            }
+            new { name = "HASHEOUS_API_ENABLED"; value = "true" }
+            new { name = "PLAYMATCH_API_ENABLED"; value = "true" }
+            new { name = "LAUNCHBOX_API_ENABLED"; value = "true" }
+            new { name = "TGDB_API_ENABLED"; value = "true" }
+            new { name = "FLASHPOINT_API_ENABLED"; value = "true" }
+            new { name = "HLTB_API_ENABLED"; value = "true" }
+            new { name = "STEAM_API_ENABLED"; value = "true" }
+
+            // Picks up ROMs copied in over SMB, nightly at 03:00.
+            new { name = "ENABLE_SCHEDULED_RESCAN"; value = "true" }
+            new { name = "ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA"; value = "true" }
+            new { name = "ENABLE_SCHEDULED_UPDATE_SWITCH_TITLEDB"; value = "true" }
+            new { name = "ENABLE_SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC"; value = "true" }
+          }
+          volumeMounts {
+            new { name = "library"; mountPath = "/romm/library" }
+            new { name = "data"; mountPath = "/romm/resources"; subPath = "resources" }
+            new { name = "data"; mountPath = "/romm/assets"; subPath = "assets" }
+            new { name = "data"; mountPath = "/romm/config"; subPath = "config" }
+            new { name = "data"; mountPath = "/redis-data"; subPath = "redis-data" }
+          }
+          readinessProbe {
+            httpGet {
+              path = "/api/heartbeat"
+              port = 8080
+            }
+            periodSeconds = 10
+          }
+          // First start runs long database migrations that must not be interrupted.
+          startupProbe {
+            httpGet {
+              path = "/api/heartbeat"
+              port = 8080
+            }
+            periodSeconds = 10
+            failureThreshold = 90
+          }
+        }
+      }
+      volumes {
+        // Also shared over SMB as `games`.
+        new { name = "library"; nfs { server = app.nasDomain; path = "/mnt/slow/games" } }
+        new {
+          name = "data"
+          persistentVolumeClaim { claimName = dataClaimName }
+        }
+      }
+    }
+  }
+}

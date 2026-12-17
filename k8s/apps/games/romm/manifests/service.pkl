@@ -1,0 +1,19 @@
+amends "@k8s/api/core/v1/Service.pkl"
+
+metadata {
+  name = "romm"
+}
+
+spec {
+  type = "ClusterIP"
+  selector {
+    ["app"] = "romm"
+  }
+  ports {
+    new {
+      port = 8080
+      targetPort = 8080
+      protocol = "TCP"
+    }
+  }
+}
