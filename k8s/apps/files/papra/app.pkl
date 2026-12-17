@@ -1,0 +1,11 @@
+extends ".../app.pkl"
+
+hostname: String = "papra.\(module.rootDomain)"
+
+/// Holds papra's environment: `AUTH_SECRET`, the document and database encryption keys, the SMTP
+/// login and the VoidAuth provider definition (which embeds the OIDC client secret).
+secretName: String = "papra-secrets"
+
+/// Files dropped in `<inbox>/<organization id>/` are imported into that organization, then deleted.
+/// A folder of the `files` dataset, so it is reachable over its SMB share.
+inboxPath: String = "/mnt/fast/files/papra-inbox"

@@ -1,0 +1,89 @@
+/// papra (<https://papra.app>), a document archive with OCR and full-text search.
+///
+/// Documents are an app library: a `tns-nfs-fast` dataset, encrypted by papra with a key kept in
+/// OpenBao, so they aren't readable on the NAS. The SQLite database, which holds every document's
+/// extracted text, lives on an NVMe-oF volume and is encrypted too. Text comes from a Docling
+/// server in this namespace (French and English OCR), falling back to papra's built-in extractor.
+///
+/// Sign-in is VoidAuth only (email and password login are off): the client is open to
+/// `papra-users`. Grant papra's admin role (its back office, not anyone's documents) with
+/// `kubectl exec -n papra deploy/papra -- pnpm script:make-user-admin <email>`.
+///
+/// Emails (organization invitations) go out through VoidAuth's mailbox. Files dropped in the inbox
+/// folder (see `app.inboxPath`) under a subfolder named after an organization id are imported.
+///
+/// Seed once with:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv put secret/papra \
+///      auth-secret=<`openssl rand -hex 48`> \
+///      document-key-encryption-key=<`openssl rand -hex 32`> \
+///      database-encryption-key=<`openssl rand -hex 32`>
+///
+/// Losing either encryption key makes every stored document unreadable. And add this app's
+/// VoidAuth OIDC client secret to the existing `secret/voidauth` path:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv patch secret/voidauth \
+///      papra-client-secret=<random string, e.g. `openssl rand -hex 32`>
+module chart
+
+import ".../utils/ExternalSecret.pkl"
+import ".../identity/voidauth/app.pkl" as voidauth
+import "app.pkl"
+
+local provider = new Dynamic {
+  providerId = "voidauth"
+  providerName = "VoidAuth"
+  type = "oidc"
+  clientId = "papra"
+  clientSecret = "{{ .clientSecret }}"
+  discoveryUrl = "https://\(voidauth.hostname)/oidc/.well-known/openid-configuration"
+  scopes { "openid"; "email"; "profile" }
+  pkce = true
+}
+
+secretsExternalSecret =
+  (new ExternalSecret {
+    name = app.secretName
+    secrets {
+      ["papra"] {
+        "auth-secret"
+        "document-key-encryption-key"
+        "database-encryption-key"
+      }
+      ["voidauth"] {
+        "papra-client-secret"
+        "email-address"
+        "email-password"
+      }
+    }
+  }.resource) {
+    spec {
+      target {
+        template {
+          engineVersion = "v2"
+          data {
+            ["AUTH_SECRET"] = "{{ index . \"auth-secret\" }}"
+            ["DOCUMENT_STORAGE_DOCUMENT_KEY_ENCRYPTION_KEYS"] =
+              "{{ index . \"document-key-encryption-key\" }}"
+            ["DATABASE_ENCRYPTION_KEY"] = "{{ index . \"database-encryption-key\" }}"
+            ["SMTP_USER"] = "{{ index . \"email-address\" }}"
+            ["SMTP_PASSWORD"] = "{{ index . \"email-password\" }}"
+            ["EMAILS_FROM_ADDRESS"] = "Papra <{{ index . \"email-address\" }}>"
+            ["AUTH_PROVIDERS_CUSTOMS"] =
+              new JsonRenderer { indent = "" }.renderValue(List(provider))
+                .replaceAll("{{ .clientSecret }}", "{{ index . \"papra-client-secret\" }}")
+          }
+        }
+      }
+    }
+  }
+
+output {
+  value = new Listing {
+    secretsExternalSecret
+    for (_, resource in import*("manifests/**.pkl")) {
+      resource
+    }
+  }
+  renderer = new YamlRenderer { isStream = true }
+}

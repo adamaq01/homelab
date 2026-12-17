@@ -1,0 +1,17 @@
+amends "@k8s/api/core/v1/Service.pkl"
+
+local appLabel = "papra-docling"
+
+metadata {
+  name = appLabel
+}
+
+spec {
+  type = "ClusterIP"
+  selector {
+    ["app"] = appLabel
+  }
+  ports {
+    new { port = 5001; targetPort = 5001; protocol = "TCP" }
+  }
+}

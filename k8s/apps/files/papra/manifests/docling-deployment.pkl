@@ -1,0 +1,74 @@
+amends "@k8s/api/apps/v1/Deployment.pkl"
+
+import "docling-service.pkl" as service
+
+// renovate: datasource=docker packageName=ghcr.io/docling-project/docling-serve-cpu
+local version = "v1.43.0"
+
+local appLabel = "papra-docling"
+
+local doclingPort = service.spec.ports[0].port
+
+metadata {
+  name = appLabel
+}
+
+spec {
+  selector {
+    matchLabels {
+      ["app"] = appLabel
+    }
+  }
+  template {
+    metadata {
+      labels {
+        ["app"] = appLabel
+      }
+    }
+    spec {
+      securityContext {
+        // The image's own user; its models are group 0 readable.
+        runAsUser = 1001
+        runAsGroup = 0
+        runAsNonRoot = true
+        seccompProfile {
+          type = "RuntimeDefault"
+        }
+      }
+      containers {
+        new {
+          name = "docling"
+          image = "ghcr.io/docling-project/docling-serve-cpu:\(version)"
+          ports {
+            new { containerPort = doclingPort }
+          }
+          env {
+            // papra uses the synchronous endpoint, and OCR of a long scan on CPU takes minutes.
+            new { name = "DOCLING_SERVE_MAX_SYNC_WAIT"; value = "600" }
+          }
+          resources {
+            requests {
+              ["cpu"] = "500m"
+              ["memory"] = "2Gi"
+            }
+            limits {
+              ["memory"] = "8Gi"
+            }
+          }
+          securityContext {
+            allowPrivilegeEscalation = false
+            capabilities {
+              drop { "ALL" }
+            }
+          }
+          readinessProbe {
+            httpGet {
+              path = "/health"
+              port = doclingPort
+            }
+          }
+        }
+      }
+    }
+  }
+}

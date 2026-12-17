@@ -1,0 +1,15 @@
+amends "@k8s/api/core/v1/PersistentVolumeClaim.pkl"
+
+metadata {
+  name = "papra-documents"
+}
+
+spec {
+  accessModes { "ReadWriteMany" }
+  storageClassName = "tns-nfs-fast"
+  resources {
+    requests {
+      ["storage"] = "100Gi"
+    }
+  }
+}

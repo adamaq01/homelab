@@ -1,0 +1,19 @@
+amends "@k8s/api/core/v1/Service.pkl"
+
+metadata {
+  name = "papra"
+}
+
+spec {
+  type = "ClusterIP"
+  selector {
+    ["app"] = "papra"
+  }
+  ports {
+    new {
+      port = 1221
+      targetPort = 1221
+      protocol = "TCP"
+    }
+  }
+}

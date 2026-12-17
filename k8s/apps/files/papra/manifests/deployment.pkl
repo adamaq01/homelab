@@ -1,0 +1,114 @@
+amends "@k8s/api/apps/v1/Deployment.pkl"
+
+import ".../app.pkl"
+import ".../email.pkl"
+import "docling-service.pkl" as docling
+
+// renovate: datasource=docker packageName=ghcr.io/papra-hq/papra
+local version = "26.7.1-rootless"
+
+local appLabel = "papra"
+
+local doclingPort = docling.spec.ports[0].port
+
+metadata {
+  name = "papra"
+}
+
+spec {
+  selector {
+    matchLabels {
+      ["app"] = appLabel
+    }
+  }
+  strategy {
+    // ReadWriteOnce database volume holding SQLite.
+    type = "Recreate"
+  }
+  template {
+    metadata {
+      labels {
+        ["app"] = appLabel
+      }
+    }
+    spec {
+      securityContext {
+        // The image's own `nonroot` user.
+        runAsUser = 999
+        runAsGroup = 999
+        runAsNonRoot = true
+        fsGroup = 999
+        fsGroupChangePolicy = "OnRootMismatch"
+        seccompProfile {
+          type = "RuntimeDefault"
+        }
+      }
+      containers {
+        new {
+          name = "papra"
+          image = "ghcr.io/papra-hq/papra:\(version)"
+          ports {
+            new { containerPort = 1221 }
+          }
+          envFrom {
+            new { secretRef { name = app.secretName } }
+          }
+          env {
+            new { name = "APP_BASE_URL"; value = "https://\(app.hostname)" }
+            new { name = "TZ"; value = "Europe/Paris" }
+            // Accounts only come from VoidAuth, whose client decides who may sign in. Admins are
+            // granted with `pnpm script:make-user-admin <email>` inside the pod.
+            new { name = "AUTH_PROVIDERS_EMAIL_IS_ENABLED"; value = "false" }
+            new { name = "AUTH_IS_REGISTRATION_ENABLED"; value = "true" }
+            new { name = "AUTH_FIRST_USER_AS_ADMIN"; value = "false" }
+            new { name = "DOCUMENT_STORAGE_ENCRYPTION_IS_ENABLED"; value = "true" }
+            new { name = "DOCUMENT_STORAGE_MAX_UPLOAD_SIZE"; value = "\(200 * 1024 * 1024)" }
+            new { name = "TASKS_PERSISTENCE_DRIVER"; value = "libsql" }
+            new { name = "TASKS_PERSISTENCE_DRIVERS_LIBSQL_URL"; value = "file:/app/app-data/db/tasks.sqlite" }
+
+            new { name = "CONTENT_EXTRACTION_STRATEGY"; value = "docling,internal" }
+            new { name = "DOCLING_BASE_URL"; value = "http://\(docling.metadata.name):\(doclingPort)" }
+            new { name = "DOCLING_OPTIONS"; value = #"{"ocr_lang":["fr","en"]}"# }
+            new { name = "DOCLING_REQUEST_TIMEOUT_MS"; value = "\(10 * 60 * 1000)" }
+            new { name = "DOCUMENTS_OCR_LANGUAGES"; value = "fra,eng" }
+
+            new { name = "EMAILS_DRIVER"; value = "smtp" }
+            new { name = "SMTP_HOST"; value = email.smtpHost }
+            new { name = "SMTP_PORT"; value = "\(email.smtpPort)" }
+            new { name = "SMTP_SECURE"; value = "\(email.smtpSecure)" }
+
+            // The inbox is a folder in the `files` dataset, so SMB writes never reach the pod's
+            // inotify: poll instead.
+            new { name = "INGESTION_FOLDER_IS_ENABLED"; value = "true" }
+            new { name = "INGESTION_FOLDER_ROOT_PATH"; value = "/app/ingestion" }
+            new { name = "INGESTION_FOLDER_WATCHER_USE_POLLING"; value = "true" }
+            new { name = "INGESTION_FOLDER_WATCHER_POLLING_INTERVAL_MS"; value = "5000" }
+            new { name = "INGESTION_FOLDER_WATCHER_FILE_STABILITY_THRESHOLD_MS"; value = "5000" }
+          }
+          securityContext {
+            allowPrivilegeEscalation = false
+            capabilities {
+              drop { "ALL" }
+            }
+          }
+          volumeMounts {
+            new { name = "db"; mountPath = "/app/app-data/db" }
+            new { name = "documents"; mountPath = "/app/app-data/documents" }
+            new { name = "ingestion"; mountPath = "/app/ingestion" }
+          }
+          readinessProbe {
+            httpGet {
+              path = "/api/health"
+              port = 1221
+            }
+          }
+        }
+      }
+      volumes {
+        new { name = "db"; persistentVolumeClaim { claimName = import("pvc-db.pkl").metadata.name!! } }
+        new { name = "documents"; persistentVolumeClaim { claimName = import("pvc-documents.pkl").metadata.name!! } }
+        new { name = "ingestion"; nfs { server = app.nasDomain; path = app.inboxPath } }
+      }
+    }
+  }
+}
