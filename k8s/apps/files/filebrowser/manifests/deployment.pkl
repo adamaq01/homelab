@@ -1,0 +1,94 @@
+amends "@k8s/api/apps/v1/Deployment.pkl"
+
+import ".../app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/gtsteffaniak/filebrowser
+local version = "2.1.0-stable"
+
+local appLabel = "filebrowser"
+
+local config = import("configmap.pkl")
+
+metadata {
+  name = "filebrowser"
+}
+
+spec {
+  selector {
+    matchLabels {
+      ["app"] = appLabel
+    }
+  }
+  strategy {
+    // ReadWriteOnce data volume holding a SQLite database.
+    type = "Recreate"
+  }
+  template {
+    metadata {
+      labels {
+        ["app"] = appLabel
+      }
+      annotations {
+        ["checksum/config"] = config.data["config.yaml"].sha256
+      }
+    }
+    spec {
+      securityContext {
+        // The image's own `filebrowser` user.
+        runAsUser = 1000
+        runAsGroup = 1000
+        runAsNonRoot = true
+        fsGroup = 1000
+        fsGroupChangePolicy = "OnRootMismatch"
+        seccompProfile {
+          type = "RuntimeDefault"
+        }
+      }
+      containers {
+        new {
+          name = "filebrowser"
+          image = "ghcr.io/gtsteffaniak/filebrowser:\(version)"
+          ports {
+            new { containerPort = 8080 }
+          }
+          env {
+            new { name = "FILEBROWSER_CONFIG"; value = "/config/config.yaml" }
+            new {
+              name = "FILEBROWSER_OIDC_CLIENT_SECRET"
+              valueFrom { secretKeyRef { name = app.secretName; key = "filebrowser-client-secret" } }
+            }
+          }
+          securityContext {
+            allowPrivilegeEscalation = false
+            capabilities {
+              drop { "ALL" }
+            }
+          }
+          volumeMounts {
+            new { name = "config"; mountPath = "/config"; readOnly = true }
+            new { name = "data"; mountPath = "/home/filebrowser/data" }
+            for (sourceName, _ in app.shares) {
+              new { name = "source-\(sourceName)"; mountPath = "/srv/\(sourceName)" }
+            }
+          }
+          readinessProbe {
+            httpGet {
+              path = "/health"
+              port = 8080
+            }
+          }
+        }
+      }
+      volumes {
+        new { name = "config"; configMap { name = config.metadata.name!! } }
+        new {
+          name = "data"
+          persistentVolumeClaim { claimName = import("pvc.pkl").metadata.name!! }
+        }
+        for (sourceName, sourcePath in app.shares) {
+          new { name = "source-\(sourceName)"; nfs { server = app.nasDomain; path = sourcePath } }
+        }
+      }
+    }
+  }
+}

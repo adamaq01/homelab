@@ -1,0 +1,19 @@
+amends "@k8s/api/core/v1/Service.pkl"
+
+metadata {
+  name = "filebrowser"
+}
+
+spec {
+  type = "ClusterIP"
+  selector {
+    ["app"] = "filebrowser"
+  }
+  ports {
+    new {
+      port = 8080
+      targetPort = 8080
+      protocol = "TCP"
+    }
+  }
+}

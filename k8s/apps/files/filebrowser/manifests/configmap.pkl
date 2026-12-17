@@ -1,0 +1,65 @@
+amends "@k8s/api/core/v1/ConfigMap.pkl"
+
+import ".../app.pkl"
+import ".../identity/voidauth/app.pkl" as voidauth
+
+metadata {
+  name = "filebrowser-config"
+}
+
+local config = new Dynamic {
+  server {
+    database {
+      path = "/home/filebrowser/data/filebrowser.sqlite"
+    }
+    // Thumbnails and the search index, which is rebuilt if lost.
+    cacheDir = "/home/filebrowser/data/cache"
+    cacheDirCleanup = true
+    sources = new Listing {
+      for (sourceName, _ in app.shares) {
+        new {
+          path = "/srv/\(sourceName)"
+          name = sourceName
+          config {
+            defaultEnabled = false
+          }
+        }
+      }
+    }
+  }
+  http {
+    port = 8080
+    externalUrl = "https://\(app.hostname)"
+    trustProxyHeaders = true
+    // Traefik's pods, so client addresses (rate limits, activity log) come from its forwarded
+    // headers rather than all being Traefik's own.
+    trustedProxies { "10.244.0.0/16" }
+  }
+  auth {
+    methods {
+      password {
+        enabled = false
+      }
+      oidc {
+        enabled = true
+        createUser = true
+        clientId = "filebrowser"
+        issuerUrl = "https://\(voidauth.hostname)/oidc"
+        scopes = "openid email profile"
+        userIdentifier = "preferred_username"
+        // A VoidAuth custom claim holding only this app's groups: FileBrowser copies every group
+        // it is given into its own group list.
+        groupsClaim = "filebrowser_groups"
+        adminGroup = "filebrowser-admins"
+      }
+    }
+  }
+  frontend {
+    name = "Files"
+    disableDefaultLinks = true
+  }
+}
+
+data {
+  ["config.yaml"] = new YamlRenderer {}.renderDocument(config)
+}

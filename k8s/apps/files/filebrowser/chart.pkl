@@ -1,0 +1,39 @@
+/// FileBrowser Quantum (<https://github.com/gtsteffaniak/filebrowser>), a web file manager over
+/// the your-files datasets on TrueNAS (see `app.pkl`'s `shares` and docs/storage.md). Writes
+/// land as TrueNAS's `apps` user, like every NFS write from an app.
+///
+/// Sign-in is VoidAuth only: the client is open to `filebrowser-users` and `filebrowser-admins`,
+/// and the latter are FileBrowser admins. FileBrowser reads groups from a `filebrowser_groups`
+/// custom claim, so in VoidAuth's UI create both groups, and a `filebrowser_groups` claim with
+/// value `filebrowser-admins` on the first and `filebrowser-users` on the second. No source is
+/// given to new users, admins included: an admin grants each one in FileBrowser's user settings.
+///
+/// Seed once by adding this app's VoidAuth OIDC client secret to the existing `secret/voidauth`
+/// path:
+///
+///    kubectl exec -i -n secrets openbao-0 -- bao kv patch secret/voidauth \
+///      filebrowser-client-secret=<random string, e.g. `openssl rand -hex 32`>
+module chart
+
+import ".../utils/ExternalSecret.pkl"
+import "app.pkl"
+
+secretsExternalSecret =
+  new ExternalSecret {
+    name = app.secretName
+    secrets {
+      ["voidauth"] {
+        "filebrowser-client-secret"
+      }
+    }
+  }.resource
+
+output {
+  value = new Listing {
+    secretsExternalSecret
+    for (_, resource in import*("manifests/**.pkl")) {
+      resource
+    }
+  }
+  renderer = new YamlRenderer { isStream = true }
+}

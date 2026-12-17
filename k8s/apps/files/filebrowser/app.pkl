@@ -1,0 +1,16 @@
+extends ".../app.pkl"
+
+hostname: String = "files.\(module.rootDomain)"
+
+/// Holds this app's VoidAuth OIDC client secret.
+secretName: String = "filebrowser-secrets"
+
+/// Your-files datasets on TrueNAS (see docs/storage.md), each mounted over NFS at
+/// `/srv/<name>` and shown as a source of the same name.
+shares: Mapping<String, String> = new {
+  ["files"] = "/mnt/fast/files"
+  ["media"] = "/mnt/slow/media"
+  ["games"] = "/mnt/slow/games"
+  ["archive"] = "/mnt/slow/archive"
+  ["pc-backups"] = "/mnt/slow/backups/pc"
+}

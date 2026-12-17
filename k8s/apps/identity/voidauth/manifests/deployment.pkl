@@ -14,6 +14,7 @@ import ".../ai/corral/app.pkl" as corral
 import ".../storage/rustfs/app.pkl" as rustfs
 import ".../observability/dozzle/app.pkl" as dozzle
 import ".../games/romm/app.pkl" as romm
+import ".../files/filebrowser/app.pkl" as filebrowser
 import "@k8s/api/core/v1/EnvVar.pkl"
 
 // renovate: datasource=docker packageName=voidauth/voidauth
@@ -251,6 +252,17 @@ spec {
               ["OIDC_romm_CLIENT_REDIRECT_URLS"] = "https://\(romm.hostname)/api/oauth/openid"
               ["OIDC_romm_CLIENT_POST_LOGOUT_URLS"] = "https://\(romm.hostname)"
               ["OIDC_romm_CLIENT_GROUPS"] = "romm-users,romm-admins"
+
+              ["OIDC_filebrowser_CLIENT_DISPLAY_NAME"] = "Files"
+              ["OIDC_filebrowser_CLIENT_HOMEPAGE_URL"] = "https://\(filebrowser.hostname)"
+              ["OIDC_filebrowser_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "filebrowser-client-secret"
+              }
+              ["OIDC_filebrowser_CLIENT_REDIRECT_URLS"] =
+                "https://\(filebrowser.hostname)/api/auth/oidc/callback"
+              ["OIDC_filebrowser_CLIENT_POST_LOGOUT_URLS"] = "https://\(filebrowser.hostname)"
+              ["OIDC_filebrowser_CLIENT_GROUPS"] = "filebrowser-users,filebrowser-admins"
             } |> envMapToListing
         }
       }
