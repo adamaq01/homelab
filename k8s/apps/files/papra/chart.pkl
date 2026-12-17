@@ -9,6 +9,7 @@
 /// `papra-users`. Grant papra's admin role (its back office, not anyone's documents) with
 /// `kubectl exec -n papra deploy/papra -- pnpm script:make-user-admin <email>`.
 ///
+/// Auto-tagging calls a llama-server on the LAN (see `app.llmBaseUrl`), never a public provider.
 /// Emails (organization invitations) go out through VoidAuth's mailbox. Files dropped in the inbox
 /// folder (see `app.inboxPath`) under a subfolder named after an organization id are imported.
 ///
@@ -17,7 +18,8 @@
 ///    kubectl exec -i -n secrets openbao-0 -- bao kv put secret/papra \
 ///      auth-secret=<`openssl rand -hex 48`> \
 ///      document-key-encryption-key=<`openssl rand -hex 32`> \
-///      database-encryption-key=<`openssl rand -hex 32`>
+///      database-encryption-key=<`openssl rand -hex 32`> \
+///      llm-api-key=<`openssl rand -hex 32`, also given to llama-server's `--api-key`>
 ///
 /// Losing either encryption key makes every stored document unreadable. And add this app's
 /// VoidAuth OIDC client secret to the existing `secret/voidauth` path:
@@ -49,6 +51,7 @@ secretsExternalSecret =
         "auth-secret"
         "document-key-encryption-key"
         "database-encryption-key"
+        "llm-api-key"
       }
       ["voidauth"] {
         "papra-client-secret"
@@ -66,6 +69,7 @@ secretsExternalSecret =
             ["DOCUMENT_STORAGE_DOCUMENT_KEY_ENCRYPTION_KEYS"] =
               "{{ index . \"document-key-encryption-key\" }}"
             ["DATABASE_ENCRYPTION_KEY"] = "{{ index . \"database-encryption-key\" }}"
+            ["OPENAI_API_KEY"] = "{{ index . \"llm-api-key\" }}"
             ["SMTP_USER"] = "{{ index . \"email-address\" }}"
             ["SMTP_PASSWORD"] = "{{ index . \"email-password\" }}"
             ["EMAILS_FROM_ADDRESS"] = "Papra <{{ index . \"email-address\" }}>"

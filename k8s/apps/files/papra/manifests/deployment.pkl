@@ -72,6 +72,12 @@ spec {
             new { name = "DOCLING_REQUEST_TIMEOUT_MS"; value = "\(10 * 60 * 1000)" }
             new { name = "DOCUMENTS_OCR_LANGUAGES"; value = "fra,eng" }
 
+            // Auto-tagging through llama-server on a LAN machine, via papra's generic OpenAI-compatible
+            // adapter. Each organization turns it on in its settings.
+            new { name = "AI_IS_ENABLED"; value = "true" }
+            new { name = "OPENAI_BASE_URL"; value = app.llmBaseUrl }
+            new { name = "AI_DEFAULT_MODEL"; value = "openai://\(app.llmModel)" }
+
             new { name = "EMAILS_DRIVER"; value = "smtp" }
             new { name = "SMTP_HOST"; value = email.smtpHost }
             new { name = "SMTP_PORT"; value = "\(email.smtpPort)" }
