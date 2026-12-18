@@ -5,7 +5,9 @@
 /// `tns-nfs-fast` dataset mounted over their folders. Postgres runs through CNPG on the VectorChord
 /// image, as superuser because Immich manages its extensions and dumps with `pg_dumpall`.
 ///
-/// Settings come from the config file below, so they are read-only in Immich's admin UI. Sign-in
+/// Settings come from the config file below, so they are read-only in Immich's admin UI. Smart
+/// search uses a multilingual model, originals follow the storage template, and emails go out
+/// through VoidAuth's mailbox. Sign-in
 /// is VoidAuth only: the client is open to `immich-users` and `immich-admins`, and Immich reads the
 /// role from the `immich_role` claim on every login. In VoidAuth, give `immich-admins` the custom
 /// claim `immich_role` = `admin` and `immich-users` `immich_role` = `user` (the alphabetically
@@ -18,6 +20,7 @@
 module chart
 
 import ".../utils/ExternalSecret.pkl"
+import ".../email.pkl"
 import ".../identity/voidauth/app.pkl" as voidauth
 import "app.pkl"
 
@@ -27,6 +30,30 @@ local config = new Dynamic {
   }
   passwordLogin {
     enabled = false
+  }
+  machineLearning {
+    clip {
+      // Multilingual: understands French and English queries regardless of the user's language,
+      // and among the best for French in Immich's own benchmarks.
+      modelName = "ViT-SO400M-16-SigLIP2-256__webli"
+    }
+  }
+  storageTemplate {
+    // Originals land in library/<storage label>/<year>/<date>/<file name>, readable without Immich.
+    enabled = true
+  }
+  notifications {
+    smtp {
+      enabled = true
+      from = "Immich <{{ .emailAddress }}>"
+      transport {
+        host = email.smtpHost
+        port = email.smtpPort
+        secure = email.smtpSecure
+        username = "{{ .emailAddress }}"
+        password = "{{ .emailPassword }}"
+      }
+    }
   }
   oauth {
     enabled = true
@@ -50,6 +77,8 @@ secretsExternalSecret =
     secrets {
       ["voidauth"] {
         "immich-client-secret"
+        "email-address"
+        "email-password"
       }
     }
   }.resource) {
@@ -61,6 +90,9 @@ secretsExternalSecret =
             ["immich.json"] =
               new JsonRenderer {}.renderValue(config)
                 .replaceAll("{{ .clientSecret }}", "{{ index . \"immich-client-secret\" }}")
+                .replaceAll("{{ .emailAddress }}", "{{ index . \"email-address\" }}")
+                // The password may hold JSON-special characters: emit it already quoted.
+                .replaceAll(#""{{ .emailPassword }}""#, #"{{ index . "email-password" | toJson }}"#)
           }
         }
       }
