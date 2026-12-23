@@ -6,7 +6,7 @@ metadata {
 
 spec {
   accessModes { "ReadWriteMany" }
-  storageClassName = "tns-nfs-slow"
+  storageClassName = "tns-nfs-slow-encrypted"
   resources {
     requests {
       ["storage"] = "1Ti"

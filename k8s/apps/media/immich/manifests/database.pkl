@@ -23,7 +23,7 @@ spec {
   }
   storage {
     size = "10Gi"
-    storageClass = tns_csi.postgresStorageClassName
+    storageClass = tns_csi.postgresEncryptedStorageClassName
   }
   bootstrap {
     initdb {

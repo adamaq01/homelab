@@ -8,7 +8,7 @@ metadata {
 
 spec {
   accessModes { "ReadWriteOnce" }
-  storageClassName = tns_csi.nvmeofStorageClassName
+  storageClassName = tns_csi.nvmeofEncryptedStorageClassName
   resources {
     requests {
       ["storage"] = "10Gi"
