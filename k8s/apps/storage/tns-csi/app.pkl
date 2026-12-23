@@ -23,6 +23,16 @@ nvmeofStorageClassName: String = "tns-csi-nvmeof"
 // why the general class's settings are a poor fit for a database's access pattern.
 postgresStorageClassName: String = "tns-csi-nvmeof-postgres"
 
+// Every class also exists with this suffix, provisioning under `<pool>/encrypted/...` instead:
+// datasets encrypted by ZFS (AES-256-GCM, one encryption root per pool), for data a thief taking
+// the server shouldn't read. Apps opt in one by one; data an app already encrypts (papra) or that
+// isn't personal stays on the plain classes.
+encryptedSuffix: String = "-encrypted"
+
+nvmeofEncryptedStorageClassName: String = nvmeofStorageClassName + encryptedSuffix
+
+postgresEncryptedStorageClassName: String = postgresStorageClassName + encryptedSuffix
+
 // Published as an OCI artifact rather than a classic Helm repo index.
 sources = new Listing {
   new Application.ComparedToSource {
@@ -53,96 +63,98 @@ sources = new Listing {
           nvmeCtrlLossTimeout = 600
         }
         storageClasses {
-          new {
-            name = module.nvmeofStorageClassName
-            enabled = true
-            protocol = "nvmeof"
-            isDefault = false
-            pool = "fast"
-            parentDataset = "k8s"
-            // Resolved by the fork's driver at connect time; nvme-cli itself only accepts a
-            // literal IP, so a stock/upstream build of tns-csi cannot use a hostname here.
-            server = module.nasDomain
-            transport = "tcp"
-            port = "4420"
-            fsType = "ext4"
-            // A deleted PVC (by mistake, or pruned by ArgoCD with the rest of its app) removes its PV
-            // but keeps the zvol on TrueNAS: re-creating a PVC with the same name and namespace
-            // picks the same zvol back up. Intentionally deleted volumes are cleaned up in TrueNAS.
-            reclaimPolicy = "Delete"
-            deleteStrategy = "retain"
-            volumeBindingMode = "Immediate"
-            allowVolumeExpansion = true
-            // Otherwise zvols are named after the PV's own generated UUID, which is unreadable from
-            // the TrueNAS UI. Requires no cluster-side wiring: the chart's provisioner sidecar
-            // already runs with `--extra-create-metadata`, which is what makes the PVC name/
-            // namespace available to the driver in the first place.
-            nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
-            parameters {
-              zfs {
-                compression = "lz4"
-                volblocksize = "64K"
-                sparse = "true"
-                sync = "disabled"
-              }
-            }
-          }
-          new {
-            name = module.postgresStorageClassName
-            enabled = true
-            protocol = "nvmeof"
-            isDefault = false
-            pool = "fast"
-            parentDataset = "k8s"
-            server = module.nasDomain
-            transport = "tcp"
-            port = "4420"
-            fsType = "ext4"
-            reclaimPolicy = "Delete"
-            deleteStrategy = "retain"
-            volumeBindingMode = "Immediate"
-            allowVolumeExpansion = true
-            nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
-            parameters {
-              zfs {
-                compression = "lz4"
-                // Matches Postgres's own page size (8KB): the general class's 64K volblocksize means
-                // every single-page write Postgres does (each WAL flush, each heap/index page) turns
-                // into a 64K read-modify-write on the zvol, amplifying both write volume and latency.
-                volblocksize = "8K"
-                sparse = "true"
-                // Unlike the general class, left at ZFS's default (respects the client's own fsync
-                // calls) rather than "disabled": Postgres relies on fsync completing before it
-                // acknowledges a commit (WAL durability). "disabled" makes those fsyncs return
-                // immediately without hitting stable storage, so a node crash/power loss can silently
-                // lose the last few seconds of committed transactions — an acceptable trade for other
-                // workloads' throughput, not for a database's durability guarantee.
-                sync = "standard"
-              }
-            }
-          }
-          for (tier in List("fast", "slow")) {
+          for (encrypted in List(false, true)) {
             new {
-              name = "tns-nfs-\(tier)"
+              name = module.nvmeofStorageClassName + (if (encrypted) module.encryptedSuffix else "")
               enabled = true
-              protocol = "nfs"
+              protocol = "nvmeof"
               isDefault = false
-              pool = tier
-              parentDataset = "apps"
+              pool = "fast"
+              parentDataset = "\(if (encrypted) "encrypted/" else "")k8s"
+              // Resolved by the fork's driver at connect time; nvme-cli itself only accepts a
+              // literal IP, so a stock/upstream build of tns-csi cannot use a hostname here.
               server = module.nasDomain
+              transport = "tcp"
+              port = "4420"
+              fsType = "ext4"
+              // A deleted PVC (by mistake, or pruned by ArgoCD with the rest of its app) removes its PV
+              // but keeps the zvol on TrueNAS: re-creating a PVC with the same name and namespace
+              // picks the same zvol back up. Intentionally deleted volumes are cleaned up in TrueNAS.
+              reclaimPolicy = "Delete"
+              deleteStrategy = "retain"
+              volumeBindingMode = "Immediate"
+              allowVolumeExpansion = true
+              // Otherwise zvols are named after the PV's own generated UUID, which is unreadable from
+              // the TrueNAS UI. Requires no cluster-side wiring: the chart's provisioner sidecar
+              // already runs with `--extra-create-metadata`, which is what makes the PVC name/
+              // namespace available to the driver in the first place.
+              nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
+              parameters {
+                zfs {
+                  compression = "lz4"
+                  volblocksize = "64K"
+                  sparse = "true"
+                  sync = "disabled"
+                }
+              }
+            }
+            new {
+              name = module.postgresStorageClassName + (if (encrypted) module.encryptedSuffix else "")
+              enabled = true
+              protocol = "nvmeof"
+              isDefault = false
+              pool = "fast"
+              parentDataset = "\(if (encrypted) "encrypted/" else "")k8s"
+              server = module.nasDomain
+              transport = "tcp"
+              port = "4420"
+              fsType = "ext4"
               reclaimPolicy = "Delete"
               deleteStrategy = "retain"
               volumeBindingMode = "Immediate"
               allowVolumeExpansion = true
               nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
               parameters {
-                // Exports are mounted with root mapped to root, so only the nodes may mount them:
-                // the LAN addresses of asuras, lantea and sateda, and lantea's virtual link.
-                nfsNetworks = "192.168.2.5/32,192.168.2.6/32,192.168.2.7/32,10.0.10.2/32"
                 zfs {
                   compression = "lz4"
-                  when (tier == "slow") {
-                    recordsize = "1M"
+                  // Matches Postgres's own page size (8KB): the general class's 64K volblocksize means
+                  // every single-page write Postgres does (each WAL flush, each heap/index page) turns
+                  // into a 64K read-modify-write on the zvol, amplifying both write volume and latency.
+                  volblocksize = "8K"
+                  sparse = "true"
+                  // Unlike the general class, left at ZFS's default (respects the client's own fsync
+                  // calls) rather than "disabled": Postgres relies on fsync completing before it
+                  // acknowledges a commit (WAL durability). "disabled" makes those fsyncs return
+                  // immediately without hitting stable storage, so a node crash/power loss can silently
+                  // lose the last few seconds of committed transactions — an acceptable trade for other
+                  // workloads' throughput, not for a database's durability guarantee.
+                  sync = "standard"
+                }
+              }
+            }
+            for (tier in List("fast", "slow")) {
+              new {
+                name = "tns-nfs-\(tier)\(if (encrypted) module.encryptedSuffix else "")"
+                enabled = true
+                protocol = "nfs"
+                isDefault = false
+                pool = tier
+                parentDataset = "\(if (encrypted) "encrypted/" else "")apps"
+                server = module.nasDomain
+                reclaimPolicy = "Delete"
+                deleteStrategy = "retain"
+                volumeBindingMode = "Immediate"
+                allowVolumeExpansion = true
+                nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
+                parameters {
+                  // Exports are mounted with root mapped to root, so only the nodes may mount them:
+                  // the LAN addresses of asuras, lantea and sateda, and lantea's virtual link.
+                  nfsNetworks = "192.168.2.5/32,192.168.2.6/32,192.168.2.7/32,10.0.10.2/32"
+                  zfs {
+                    compression = "lz4"
+                    when (tier == "slow") {
+                      recordsize = "1M"
+                    }
                   }
                 }
               }
