@@ -9,7 +9,7 @@ secretName: String = "papra-secrets"
 
 /// Files dropped in `<inbox>/<organization id>/` are imported into that organization, then deleted.
 /// A folder of the `files` dataset, so it is reachable over its SMB share.
-inboxPath: String = "/mnt/fast/files/papra-inbox"
+inboxPath: String = "/mnt/fast/encrypted/files/papra-inbox"
 
 /// llama-server (OpenAI-compatible) that papra's auto-tagging calls. It answers only with the
 /// `llm-api-key` from OpenBao.

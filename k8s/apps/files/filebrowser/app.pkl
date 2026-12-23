@@ -8,9 +8,9 @@ secretName: String = "filebrowser-secrets"
 /// Your-files datasets on TrueNAS (see docs/storage.md), each mounted over NFS at
 /// `/srv/<name>` and shown as a source of the same name.
 shares: Mapping<String, String> = new {
-  ["files"] = "/mnt/fast/files"
+  ["files"] = "/mnt/fast/encrypted/files"
   ["media"] = "/mnt/slow/media"
   ["games"] = "/mnt/slow/games"
-  ["archive"] = "/mnt/slow/archive"
-  ["pc-backups"] = "/mnt/slow/backups/pc"
+  ["archive"] = "/mnt/slow/encrypted/archive"
+  ["pc-backups"] = "/mnt/slow/encrypted/backups/pc"
 }
