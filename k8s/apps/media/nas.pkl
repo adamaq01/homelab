@@ -1,0 +1,16 @@
+/// The NAS media export. `library/` and `torrents/` share its filesystem, so imports hardlink.
+module nas
+
+import "@k8s/api/core/v1/Volume.pkl"
+
+import "../../common.pkl"
+
+exportPath: String = "/mnt/slow/media"
+
+volume: Volume = new {
+  name = "media"
+  nfs {
+    server = common.nasDomain
+    path = exportPath
+  }
+}
