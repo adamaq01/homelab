@@ -1,0 +1,25 @@
+/// Cleanuparr (<https://cleanuparr.github.io/Cleanuparr>). Its OIDC login is set in its UI, with
+/// VoidAuth's `cleanuparr` client.
+amends ".../utils/WebApp.pkl"
+
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/cleanuparr/cleanuparr
+local version = "2.11.5"
+
+name = app.name
+image = "ghcr.io/cleanuparr/cleanuparr:\(version)"
+port = app.port
+hostname = app.hostname
+configPath = "/config"
+probePath = "/health/ready"
+resources {
+  requests {
+    ["cpu"] = "20m"
+    ["memory"] = "192Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "PORT"; value = "\(app.port)" }
+}
