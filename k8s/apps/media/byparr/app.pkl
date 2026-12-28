@@ -1,0 +1,5 @@
+extends ".../app.pkl"
+
+namespace = "media"
+
+port: Int = 8191

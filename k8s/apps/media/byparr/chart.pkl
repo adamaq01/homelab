@@ -1,0 +1,32 @@
+/// Byparr (<https://github.com/ThePhaseless/Byparr>), Prowlarr's FlareSolverr.
+amends ".../utils/WebApp.pkl"
+
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/thephaseless/byparr
+local version = "3.1.1"
+
+name = app.name
+image = "ghcr.io/thephaseless/byparr:\(version)"
+port = app.port
+hostname = null
+// The image's user, which owns its browser.
+runAsUser = 1000
+resources {
+  requests {
+    ["cpu"] = "100m"
+    ["memory"] = "512Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+}
+// The browser needs more than the default 64 MiB of shared memory.
+extraVolumes {
+  new { name = "shm"; emptyDir { medium = "Memory"; sizeLimit = "1Gi" } }
+  new { name = "tmp"; emptyDir {} }
+}
+extraVolumeMounts {
+  new { name = "shm"; mountPath = "/dev/shm" }
+  new { name = "tmp"; mountPath = "/tmp" }
+}
