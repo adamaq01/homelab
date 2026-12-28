@@ -1,0 +1,37 @@
+/// Sonarr (<https://sonarr.tv>), behind VoidAuth's forward auth: its own authentication is External.
+amends ".../utils/WebApp.pkl"
+
+import "../nas.pkl"
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/home-operations/sonarr
+local version = "4.0.20.3012"
+
+name = app.name
+image = "ghcr.io/home-operations/sonarr:\(version)"
+port = app.port
+hostname = app.hostname
+forwardAuth = true
+configPath = "/config"
+configSize = "10Gi"
+readOnlyRootFilesystem = true
+probePath = "/ping"
+resources {
+  requests {
+    ["cpu"] = "50m"
+    ["memory"] = "256Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "SONARR__AUTH__METHOD"; value = "External" }
+  new { name = "SONARR__AUTH__REQUIRED"; value = "Enabled" }
+  new { name = "SONARR__LOG__LEVEL"; value = "info" }
+  new { name = "SONARR__LOG__ANALYTICSENABLED"; value = "false" }
+}
+extraVolumes {
+  nas.volume
+}
+extraVolumeMounts {
+  new { name = nas.volume.name; mountPath = "/data" }
+}
