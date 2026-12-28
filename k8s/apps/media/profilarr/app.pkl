@@ -1,0 +1,7 @@
+extends ".../app.pkl"
+
+namespace = "media"
+
+hostname: String = "\(module.name).\(module.ingressDomain)"
+
+port: Int = 6868

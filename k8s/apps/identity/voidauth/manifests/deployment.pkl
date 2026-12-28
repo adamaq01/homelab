@@ -19,6 +19,7 @@ import ".../files/papra/app.pkl" as papra
 import ".../media/autobrr/app.pkl" as autobrr
 import ".../media/cleanuparr/app.pkl" as cleanuparr
 import ".../media/immich/app.pkl" as immich
+import ".../media/profilarr/app.pkl" as profilarr
 import ".../media/qui/app.pkl" as qui
 import "@k8s/api/core/v1/EnvVar.pkl"
 
@@ -320,6 +321,17 @@ spec {
               ["OIDC_cleanuparr_CLIENT_REDIRECT_URLS"] = "https://\(cleanuparr.hostname)/api/auth/oidc/callback,https://\(cleanuparr.hostname)/api/account/oidc/link/callback"
               ["OIDC_cleanuparr_CLIENT_POST_LOGOUT_URLS"] = "https://\(cleanuparr.hostname)"
               ["OIDC_cleanuparr_CLIENT_GROUPS"] = "media-admins"
+
+              ["OIDC_profilarr_CLIENT_DISPLAY_NAME"] = "Profilarr"
+              ["OIDC_profilarr_CLIENT_HOMEPAGE_URL"] = "https://\(profilarr.hostname)"
+              ["OIDC_profilarr_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "profilarr-client-secret"
+              }
+              ["OIDC_profilarr_CLIENT_REDIRECT_URLS"] = "https://\(profilarr.hostname)/auth/oidc/callback"
+              ["OIDC_profilarr_CLIENT_POST_LOGOUT_URLS"] = "https://\(profilarr.hostname)"
+              ["OIDC_profilarr_CLIENT_AUTH_METHOD"] = "client_secret_post"
+              ["OIDC_profilarr_CLIENT_GROUPS"] = "media-admins"
             } |> envMapToListing
         }
       }
