@@ -1,0 +1,33 @@
+/// Bazarr (<https://www.bazarr.media>), behind VoidAuth's forward auth: its own login is off.
+amends ".../utils/WebApp.pkl"
+
+import "../nas.pkl"
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/home-operations/bazarr
+local version = "1.6.3"
+
+name = app.name
+image = "ghcr.io/home-operations/bazarr:\(version)"
+port = app.port
+hostname = app.hostname
+forwardAuth = true
+configPath = "/config"
+configSize = "2Gi"
+readOnlyRootFilesystem = true
+probePath = "/"
+resources {
+  requests {
+    ["cpu"] = "20m"
+    ["memory"] = "256Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+}
+extraVolumes {
+  nas.volume
+}
+extraVolumeMounts {
+  new { name = nas.volume.name; mountPath = "/data" }
+}
