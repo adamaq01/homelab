@@ -1,0 +1,41 @@
+/// autobrr (<https://autobrr.com>). VoidAuth sign-in only.
+amends ".../utils/WebApp.pkl"
+
+import ".../identity/voidauth/app.pkl" as voidauth
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/autobrr/autobrr
+local version = "v1.94.0"
+
+name = app.name
+image = "ghcr.io/autobrr/autobrr:\(version)"
+port = app.port
+hostname = app.hostname
+configPath = "/config"
+readOnlyRootFilesystem = true
+probePath = "/api/healthz/readiness"
+secrets {
+  ["voidauth"] { "autobrr-client-secret" }
+}
+resources {
+  requests {
+    ["cpu"] = "20m"
+    ["memory"] = "128Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "AUTOBRR__HOST"; value = "0.0.0.0" }
+  new { name = "AUTOBRR__LOG_LEVEL"; value = "INFO" }
+  new { name = "AUTOBRR__CHECK_FOR_UPDATES"; value = "false" }
+  new { name = "AUTOBRR__OIDC_ENABLED"; value = "true" }
+  new { name = "AUTOBRR__OIDC_ISSUER"; value = "https://\(voidauth.hostname)/oidc" }
+  new { name = "AUTOBRR__OIDC_CLIENT_ID"; value = "autobrr" }
+  (module.secretEnv("AUTOBRR__OIDC_CLIENT_SECRET", "autobrr-client-secret"))
+  new {
+    name = "AUTOBRR__OIDC_REDIRECT_URL"
+    value = "https://\(app.hostname)/api/auth/oidc/callback"
+  }
+  new { name = "AUTOBRR__OIDC_DISABLE_BUILT_IN_LOGIN"; value = "true" }
+  new { name = "AUTOBRR__OIDC_AUTO_REDIRECT"; value = "true" }
+}

@@ -16,6 +16,7 @@ import ".../observability/dozzle/app.pkl" as dozzle
 import ".../games/romm/app.pkl" as romm
 import ".../files/filebrowser/app.pkl" as filebrowser
 import ".../files/papra/app.pkl" as papra
+import ".../media/autobrr/app.pkl" as autobrr
 import ".../media/immich/app.pkl" as immich
 import ".../media/qui/app.pkl" as qui
 import "@k8s/api/core/v1/EnvVar.pkl"
@@ -298,6 +299,16 @@ spec {
               ["OIDC_qui_CLIENT_REDIRECT_URLS"] = "https://\(qui.hostname)/api/auth/oidc/callback"
               ["OIDC_qui_CLIENT_POST_LOGOUT_URLS"] = "https://\(qui.hostname)"
               ["OIDC_qui_CLIENT_GROUPS"] = "media-admins"
+
+              ["OIDC_autobrr_CLIENT_DISPLAY_NAME"] = "autobrr"
+              ["OIDC_autobrr_CLIENT_HOMEPAGE_URL"] = "https://\(autobrr.hostname)"
+              ["OIDC_autobrr_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "autobrr-client-secret"
+              }
+              ["OIDC_autobrr_CLIENT_REDIRECT_URLS"] = "https://\(autobrr.hostname)/api/auth/oidc/callback"
+              ["OIDC_autobrr_CLIENT_POST_LOGOUT_URLS"] = "https://\(autobrr.hostname)"
+              ["OIDC_autobrr_CLIENT_GROUPS"] = "media-admins"
             } |> envMapToListing
         }
       }
