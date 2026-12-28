@@ -1,5 +1,6 @@
 /// qBittorrent (<https://www.qbittorrent.org>). No route: qui is its UI. WebUI login in OpenBao's
-/// `secret/qbittorrent`.
+/// `secret/qbittorrent`. Its internet traffic
+/// goes through gluetun's VPN.
 amends ".../utils/WebApp.pkl"
 
 import "../nas.pkl"
@@ -7,6 +8,9 @@ import "app.pkl"
 
 // renovate: datasource=docker packageName=ghcr.io/home-operations/qbittorrent
 local version = "5.3.2"
+
+// renovate: datasource=docker packageName=ghcr.io/qdm12/gluetun
+local gluetunVersion = "v3.41.4"
 
 name = app.name
 image = "ghcr.io/home-operations/qbittorrent:\(version)"
@@ -51,8 +55,72 @@ env {
   new { name = "TZ"; value = "Europe/Paris" }
   new { name = "QBT_WEBUI_PORT"; value = "\(app.port)" }
 }
+secrets {
+  ["gluetun"] { "openvpn-config" }
+}
+sidecars {
+  new {
+    name = "gluetun"
+    image = "ghcr.io/qdm12/gluetun:\(gluetunVersion)"
+    env {
+      new { name = "TZ"; value = "Europe/Paris" }
+      new { name = "VPN_SERVICE_PROVIDER"; value = "custom" }
+      new { name = "VPN_TYPE"; value = "openvpn" }
+      new { name = "OPENVPN_CUSTOM_CONFIG"; value = "/gluetun-config/openvpn.conf" }
+      new { name = "FIREWALL_INPUT_PORTS"; value = "\(app.port)" }
+      // Pods and Services stay off the tunnel.
+      new { name = "FIREWALL_OUTBOUND_SUBNETS"; value = "10.244.0.0/16,10.96.0.0/12" }
+    }
+    resources {
+      requests {
+        ["cpu"] = "20m"
+        ["memory"] = "64Mi"
+      }
+    }
+    // gluetun can't run as non-root.
+    securityContext {
+      runAsUser = 0
+      runAsGroup = 0
+      runAsNonRoot = false
+      allowPrivilegeEscalation = false
+      capabilities {
+        add { "NET_ADMIN" }
+      }
+    }
+    // qBittorrent waits for the tunnel.
+    startupProbe {
+      exec {
+        command { "/gluetun-entrypoint"; "healthcheck" }
+      }
+      periodSeconds = 5
+      failureThreshold = 60
+    }
+    readinessProbe {
+      exec {
+        command { "/gluetun-entrypoint"; "healthcheck" }
+      }
+      periodSeconds = 30
+    }
+    volumeMounts {
+      new { name = "gluetun-tmp"; mountPath = "/tmp" }
+      new { name = "gluetun-data"; mountPath = "/gluetun" }
+      new { name = "gluetun-config"; mountPath = "/gluetun-config"; readOnly = true }
+    }
+  }
+}
 extraVolumes {
   nas.volume
+  new { name = "gluetun-tmp"; emptyDir {} }
+  new { name = "gluetun-data"; emptyDir {} }
+  new {
+    name = "gluetun-config"
+    secret {
+      secretName = module.secretName
+      items {
+        new { key = "openvpn-config"; path = "openvpn.conf" }
+      }
+    }
+  }
 }
 extraVolumeMounts {
   new { name = nas.volume.name; mountPath = "/data/torrents"; subPath = "torrents" }

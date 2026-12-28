@@ -70,6 +70,9 @@ resources: ResourceRequirements?
 
 initContainers: Listing<PodSpec.Container> = new {}
 
+/// Native sidecars.
+sidecars: Listing<PodSpec.Container> = new {}
+
 extraVolumes: Listing<Volume> = new {}
 
 extraVolumeMounts: Listing<VolumeMount> = new {}
@@ -170,7 +173,14 @@ deployment: Deployment = new {
             type = "RuntimeDefault"
           }
         }
-        initContainers = if (module.initContainers.isEmpty) null else module.initContainers
+        when (!module.initContainers.isEmpty || !module.sidecars.isEmpty) {
+          initContainers {
+            ...module.initContainers
+            for (sidecar in module.sidecars) {
+              (sidecar) { restartPolicy = "Always" }
+            }
+          }
+        }
         containers {
           new {
             name = module.name
