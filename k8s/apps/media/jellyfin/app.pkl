@@ -69,7 +69,7 @@ sources = new Listing {
             enabled = false
           }
         }
-        // The seedbox, mounted at `/media/seedbox` by an rclone sidecar. `rclone-config` writes the
+        // The seedbox over SFTP, mounted at `/media/seedbox` by an rclone sidecar. `rclone-config` writes the
         // config, since rclone wants an obscured password. The mount is a native sidecar so it starts
         // before Jellyfin and stops after it, and `preStop` lazily unmounts so a busy mount can't
         // block pod teardown.
@@ -83,15 +83,15 @@ sources = new Listing {
               #"""
               set -eu
               obscured="$(rclone obscure "$SEEDBOX_PASSWORD")"
+              printf '%s\n' "$SEEDBOX_KNOWN_HOSTS" > /rclone-config/known_hosts
               cat > /rclone-config/rclone.conf <<EOF
               [seedbox]
-              type = ftp
+              type = sftp
               host = $SEEDBOX_HOST
-              port = $SEEDBOX_PORT
+              port = 22
               user = $SEEDBOX_USERNAME
               pass = $obscured
-              explicit_tls = true
-              no_check_certificate = true
+              known_hosts_file = /rclone-config/known_hosts
               EOF
               """#
             }
@@ -101,16 +101,16 @@ sources = new Listing {
                 valueFrom { secretKeyRef { name = seedboxSecretName; key = "host" } }
               }
               new {
-                name = "SEEDBOX_PORT"
-                valueFrom { secretKeyRef { name = seedboxSecretName; key = "port" } }
-              }
-              new {
                 name = "SEEDBOX_USERNAME"
                 valueFrom { secretKeyRef { name = seedboxSecretName; key = "username" } }
               }
               new {
                 name = "SEEDBOX_PASSWORD"
                 valueFrom { secretKeyRef { name = seedboxSecretName; key = "password" } }
+              }
+              new {
+                name = "SEEDBOX_KNOWN_HOSTS"
+                valueFrom { secretKeyRef { name = seedboxSecretName; key = "known-hosts" } }
               }
             }
             volumeMounts {
