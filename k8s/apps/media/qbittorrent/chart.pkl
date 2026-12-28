@@ -30,7 +30,7 @@ initContainers {
       #"""
       conf=/config/qBittorrent/qBittorrent.conf
       [ -f "$conf" ] || { mkdir -p "${conf%/*}"; cp /defaults/qBittorrent.conf "$conf"; }
-      sed -i 's/^WebUI\\AuthSubnetWhitelistEnabled=.*/WebUI\\AuthSubnetWhitelistEnabled=false/' "$conf"
+      sed -i -E 's/^((WebUI\\)?AuthSubnetWhitelistEnabled)=.*/\1=false/' "$conf"
       """#
     }
     securityContext {
