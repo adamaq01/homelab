@@ -17,6 +17,7 @@ import ".../games/romm/app.pkl" as romm
 import ".../files/filebrowser/app.pkl" as filebrowser
 import ".../files/papra/app.pkl" as papra
 import ".../media/immich/app.pkl" as immich
+import ".../media/qui/app.pkl" as qui
 import "@k8s/api/core/v1/EnvVar.pkl"
 
 // renovate: datasource=docker packageName=voidauth/voidauth
@@ -287,6 +288,16 @@ spec {
                 "https://\(immich.hostname)/auth/login,https://\(immich.hostname)/user-settings,https://\(immich.hostname)/api/oauth/mobile-redirect"
               ["OIDC_immich_CLIENT_POST_LOGOUT_URLS"] = "https://\(immich.hostname)"
               ["OIDC_immich_CLIENT_GROUPS"] = "immich-users,immich-admins"
+
+              ["OIDC_qui_CLIENT_DISPLAY_NAME"] = "qui"
+              ["OIDC_qui_CLIENT_HOMEPAGE_URL"] = "https://\(qui.hostname)"
+              ["OIDC_qui_CLIENT_SECRET"] {
+                name = app.secretName
+                key = "qui-client-secret"
+              }
+              ["OIDC_qui_CLIENT_REDIRECT_URLS"] = "https://\(qui.hostname)/api/auth/oidc/callback"
+              ["OIDC_qui_CLIENT_POST_LOGOUT_URLS"] = "https://\(qui.hostname)"
+              ["OIDC_qui_CLIENT_GROUPS"] = "media-admins"
             } |> envMapToListing
         }
       }

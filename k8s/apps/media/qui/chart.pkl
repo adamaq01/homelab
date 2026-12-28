@@ -1,0 +1,44 @@
+/// qui (<https://getqui.com>), the qBittorrent UI. VoidAuth sign-in only.
+amends ".../utils/WebApp.pkl"
+
+import ".../identity/voidauth/app.pkl" as voidauth
+import "../nas.pkl"
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/autobrr/qui
+local version = "v1.40.0"
+
+name = app.name
+image = "ghcr.io/autobrr/qui:\(version)"
+port = app.port
+hostname = app.hostname
+configPath = "/config"
+configSize = "2Gi"
+probePath = "/health"
+secrets {
+  ["qui"] { "session-secret" }
+  ["voidauth"] { "qui-client-secret" }
+}
+resources {
+  requests {
+    ["cpu"] = "20m"
+    ["memory"] = "128Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "QUI__LOG_LEVEL"; value = "INFO" }
+  (module.secretEnv("QUI__SESSION_SECRET", "session-secret"))
+  new { name = "QUI__OIDC_ENABLED"; value = "true" }
+  new { name = "QUI__OIDC_ISSUER"; value = "https://\(voidauth.hostname)/oidc" }
+  new { name = "QUI__OIDC_CLIENT_ID"; value = "qui" }
+  (module.secretEnv("QUI__OIDC_CLIENT_SECRET", "qui-client-secret"))
+  new { name = "QUI__OIDC_REDIRECT_URL"; value = "https://\(app.hostname)/api/auth/oidc/callback" }
+  new { name = "QUI__OIDC_DISABLE_BUILT_IN_LOGIN"; value = "true" }
+}
+extraVolumes {
+  nas.volume
+}
+extraVolumeMounts {
+  new { name = nas.volume.name; mountPath = "/data/torrents"; subPath = "torrents" }
+}
