@@ -8,7 +8,7 @@ metadata {
 
 spec {
   forwardAuth {
-    address = "http://\(voidauth.name).\(voidauth.namespace).svc.cluster.local:3000/api/authz/forward-auth"
+    address = voidauth.forwardAuthAddress
     trustForwardHeader = true
     authResponseHeaders {
       "Remote-User"
