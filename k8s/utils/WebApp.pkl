@@ -1,0 +1,297 @@
+/// A single-container app: Deployment, Service, config volume, OpenBao secrets and HTTPRoute,
+/// optionally behind VoidAuth's forward auth.
+open module WebApp
+
+import "@gateway-api/HTTPRoute.pkl"
+import "@k8s/api/apps/v1/Deployment.pkl"
+import "@k8s/api/core/v1/EnvVar.pkl"
+import "@k8s/api/core/v1/PersistentVolumeClaim.pkl"
+import "@k8s/api/core/v1/PodSpec.pkl"
+import "@k8s/api/core/v1/Probe.pkl"
+import "@k8s/api/core/v1/ResourceRequirements.pkl"
+import "@k8s/api/core/v1/Service.pkl"
+import "@k8s/api/core/v1/Volume.pkl"
+import "@k8s/api/core/v1/VolumeMount.pkl"
+import "@traefik-crds/Middleware.pkl"
+
+import "../apps/identity/voidauth/app.pkl" as voidauth
+import "../apps/networking/traefik/app.pkl" as traefik
+import "../apps/storage/tns-csi/app.pkl" as tns_csi
+import "ExternalSecret.pkl"
+
+name: String
+
+image: String
+
+port: Int
+
+/// Backed by an NVMe-oF volume. Null for a stateless app.
+configPath: String?
+
+configSize: String = "1Gi"
+
+storageClassName: String = tns_csi.nvmeofEncryptedStorageClassName
+
+env: Listing<EnvVar> = new {}
+
+/// OpenBao path to keys, synced into [secretName]. Read them with [secretEnv].
+secrets: Mapping<String, Listing<String>> = new {}
+
+fixed secretName: String = "\(name)-secrets"
+
+function secretEnv(envName: String, secretKey: String): EnvVar = new {
+  name = envName
+  valueFrom {
+    secretKeyRef {
+      name = module.secretName
+      key = secretKey
+    }
+  }
+}
+
+/// LAN-only unless [public]. Null for no route.
+hostname: String?
+
+public: Boolean = false
+
+/// Needs a ProxyAuth Domain for [hostname] in VoidAuth.
+forwardAuth: Boolean = false
+
+/// Null probes the TCP port instead.
+probePath: String?
+
+/// With an empty `/tmp`.
+readOnlyRootFilesystem: Boolean = false
+
+/// TrueNAS's `apps` user.
+runAsUser: Int = 568
+
+resources: ResourceRequirements?
+
+initContainers: Listing<PodSpec.Container> = new {}
+
+extraVolumes: Listing<Volume> = new {}
+
+extraVolumeMounts: Listing<VolumeMount> = new {}
+
+local appLabels = new Mapping { ["app"] = module.name }
+
+local configClaimName = "\(name)-config"
+
+local middlewareName = "\(name)-voidauth-forward-auth"
+
+pvc: PersistentVolumeClaim? =
+  if (configPath == null)
+    null
+  else
+    new PersistentVolumeClaim {
+      metadata {
+        name = configClaimName
+      }
+      spec {
+        accessModes { "ReadWriteOnce" }
+        storageClassName = module.storageClassName
+        resources {
+          requests {
+            ["storage"] = module.configSize
+          }
+        }
+      }
+    }
+
+externalSecret =
+  if (secrets.isEmpty)
+    null
+  else
+    new ExternalSecret {
+      name = module.secretName
+      secrets = module.secrets
+    }.resource
+
+local probe: Probe = new {
+  when (module.probePath != null) {
+    httpGet {
+      path = module.probePath!!
+      port = module.port
+    }
+  } else {
+    tcpSocket {
+      port = module.port
+    }
+  }
+  periodSeconds = 20
+  timeoutSeconds = 5
+}
+
+local mounts: Listing<VolumeMount> = new {
+  when (configPath != null) {
+    new { name = "config"; mountPath = module.configPath }
+  }
+  when (readOnlyRootFilesystem) {
+    new { name = "tmp"; mountPath = "/tmp" }
+  }
+  ...extraVolumeMounts
+}
+
+local podVolumes: Listing<Volume> = new {
+  when (configPath != null) {
+    new { name = "config"; persistentVolumeClaim { claimName = configClaimName } }
+  }
+  when (readOnlyRootFilesystem) {
+    new { name = "tmp"; emptyDir {} }
+  }
+  ...extraVolumes
+}
+
+deployment: Deployment = new {
+  metadata {
+    name = module.name
+  }
+  spec {
+    selector {
+      matchLabels = appLabels
+    }
+    // The config volume is ReadWriteOnce.
+    strategy {
+      type = "Recreate"
+    }
+    template {
+      metadata {
+        labels = appLabels
+      }
+      spec {
+        securityContext {
+          runAsUser = module.runAsUser
+          runAsGroup = module.runAsUser
+          runAsNonRoot = true
+          fsGroup = module.runAsUser
+          fsGroupChangePolicy = "OnRootMismatch"
+          seccompProfile {
+            type = "RuntimeDefault"
+          }
+        }
+        initContainers = if (module.initContainers.isEmpty) null else module.initContainers
+        containers {
+          new {
+            name = module.name
+            image = module.image
+            ports {
+              new { containerPort = module.port }
+            }
+            env = if (module.env.isEmpty) null else module.env
+            securityContext {
+              allowPrivilegeEscalation = false
+              when (module.readOnlyRootFilesystem) {
+                readOnlyRootFilesystem = true
+              }
+              capabilities {
+                drop { "ALL" }
+              }
+            }
+            resources = module.resources
+            readinessProbe = probe
+            livenessProbe = (probe) {
+              failureThreshold = 6
+            }
+            volumeMounts = if (mounts.isEmpty) null else mounts
+          }
+        }
+        volumes = if (podVolumes.isEmpty) null else podVolumes
+      }
+    }
+  }
+}
+
+service: Service = new {
+  metadata {
+    name = module.name
+  }
+  spec {
+    type = "ClusterIP"
+    selector = appLabels
+    ports {
+      new {
+        port = module.port
+        targetPort = module.port
+        protocol = "TCP"
+      }
+    }
+  }
+}
+
+middleware: Middleware? =
+  if (hostname == null || !forwardAuth)
+    null
+  else
+    new Middleware {
+      metadata {
+        name = middlewareName
+      }
+      spec {
+        forwardAuth {
+          address = voidauth.forwardAuthAddress
+          trustForwardHeader = true
+          authResponseHeaders {
+            "Remote-User"
+            "Remote-Name"
+            "Remote-Email"
+            "Remote-Groups"
+          }
+        }
+      }
+    }
+
+httpRoute: HTTPRoute? =
+  if (hostname == null)
+    null
+  else
+    new HTTPRoute {
+      metadata {
+        name = module.name
+        when (module.public) {
+          annotations {
+            [traefik.publicAnnotationKey] = ""
+          }
+        }
+      }
+      spec {
+        parentRefs = traefik.parentRefsFor(metadata.annotations)
+        hostnames {
+          module.hostname!!
+        }
+        rules {
+          new {
+            when (module.forwardAuth) {
+              filters {
+                new {
+                  type = "ExtensionRef"
+                  extensionRef {
+                    group = "traefik.io"
+                    kind = "Middleware"
+                    name = middlewareName
+                  }
+                }
+              }
+            }
+            backendRefs {
+              new {
+                name = module.name
+                port = module.port
+              }
+            }
+          }
+        }
+      }
+    }
+
+output {
+  value = new Listing {
+    when (externalSecret != null) { externalSecret }
+    when (pvc != null) { pvc }
+    deployment
+    service
+    when (middleware != null) { middleware }
+    when (httpRoute != null) { httpRoute }
+  }
+  renderer = new YamlRenderer { isStream = true }
+}
