@@ -1,0 +1,59 @@
+/// qBittorrent (<https://www.qbittorrent.org>). No route: qui is its UI. WebUI login in OpenBao's
+/// `secret/qbittorrent`.
+amends ".../utils/WebApp.pkl"
+
+import "../nas.pkl"
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/home-operations/qbittorrent
+local version = "5.3.2"
+
+name = app.name
+image = "ghcr.io/home-operations/qbittorrent:\(version)"
+port = app.port
+hostname = null
+configPath = "/config"
+configSize = "5Gi"
+readOnlyRootFilesystem = true
+initContainers {
+  // The image's defaults skip the WebUI login for private addresses.
+  new {
+    name = "require-login"
+    image = module.image
+    command {
+      "sh"
+      "-c"
+      #"""
+      conf=/config/qBittorrent/qBittorrent.conf
+      [ -f "$conf" ] || { mkdir -p "${conf%/*}"; cp /defaults/qBittorrent.conf "$conf"; }
+      sed -i 's/^WebUI\\AuthSubnetWhitelistEnabled=.*/WebUI\\AuthSubnetWhitelistEnabled=false/' "$conf"
+      """#
+    }
+    securityContext {
+      allowPrivilegeEscalation = false
+      readOnlyRootFilesystem = true
+      capabilities {
+        drop { "ALL" }
+      }
+    }
+    volumeMounts {
+      new { name = "config"; mountPath = "/config" }
+    }
+  }
+}
+resources {
+  requests {
+    ["cpu"] = "100m"
+    ["memory"] = "512Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "QBT_WEBUI_PORT"; value = "\(app.port)" }
+}
+extraVolumes {
+  nas.volume
+}
+extraVolumeMounts {
+  new { name = nas.volume.name; mountPath = "/data/torrents"; subPath = "torrents" }
+}
