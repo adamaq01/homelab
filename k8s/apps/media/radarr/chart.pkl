@@ -1,0 +1,37 @@
+/// Radarr (<https://radarr.video>), behind VoidAuth's forward auth: its own authentication is External.
+amends ".../utils/WebApp.pkl"
+
+import "../nas.pkl"
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/home-operations/radarr
+local version = "7.1.2.11103"
+
+name = app.name
+image = "ghcr.io/home-operations/radarr:\(version)"
+port = app.port
+hostname = app.hostname
+forwardAuth = true
+configPath = "/config"
+configSize = "10Gi"
+readOnlyRootFilesystem = true
+probePath = "/ping"
+resources {
+  requests {
+    ["cpu"] = "50m"
+    ["memory"] = "256Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "RADARR__AUTH__METHOD"; value = "External" }
+  new { name = "RADARR__AUTH__REQUIRED"; value = "Enabled" }
+  new { name = "RADARR__LOG__LEVEL"; value = "info" }
+  new { name = "RADARR__LOG__ANALYTICSENABLED"; value = "false" }
+}
+extraVolumes {
+  nas.volume
+}
+extraVolumeMounts {
+  new { name = nas.volume.name; mountPath = "/data" }
+}
