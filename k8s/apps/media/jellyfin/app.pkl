@@ -163,7 +163,8 @@ sources = new Listing {
               failureThreshold = 60
             }
             volumeMounts {
-              new { name = "rclone-config"; mountPath = "/rclone-config"; readOnly = true }
+              // rclone saves what it detects about the SFTP server.
+              new { name = "rclone-config"; mountPath = "/rclone-config" }
               new { name = "fuse"; mountPath = "/dev/fuse" }
               new { name = "rclone-vfs"; mountPath = "/var/cache/rclone" }
               new {
