@@ -2,9 +2,11 @@ amends ".../app.pkl"
 
 import "@argocd/Application.pkl"
 import "@k8s/api/core/v1/PodSpec.pkl"
+
 import ".../networking/traefik/app.pkl" as traefik
 import ".../storage/tns-csi/app.pkl" as tns_csi
 import ".../system/scheduling/app.pkl" as scheduling
+import "../nas.pkl"
 
 namespace = "media"
 
@@ -20,7 +22,6 @@ local rcloneVersion = "1.70.3"
 
 local hostname = "\(module.name).\(module.rootDomain)"
 
-/// Credentials/connection info for the remote seedbox (see `manifests/secrets.pkl`).
 local seedboxSecretName = "jellyfin-seedbox"
 
 sources = new Listing {
@@ -61,30 +62,17 @@ sources = new Listing {
         persistence {
           config {
             storageClass = tns_csi.nvmeofStorageClassName
-            size = "20Gi"
+            size = "50Gi"
           }
           // The library is TrueNAS's `media` dataset, mounted below over NFS instead.
           media {
             enabled = false
           }
         }
-        // Mounts the remote seedbox (over SFTP) read-only at `/media/seedbox`, via an
-        // `rclone mount` sidecar rather than the chart's own `persistence.media` (which has no
-        // SFTP/rclone volume type). `rclone-config` renders an rclone remote config from
-        // `jellyfin-seedbox`'s OpenBao-sourced credentials (`manifests/secrets.pkl`) — the
-        // password has to be "obscured" via `rclone obscure` before it can go in a config file,
-        // so this can't just be env vars passed straight to `rclone mount`. `seedbox-mount` is
-        // shared between the two containers with propagation set so the sidecar's FUSE mount
-        // becomes visible to Jellyfin's own container (the "sidecar mounts, main container
-        // reads" pattern — see https://github.com/rclone/rclone/wiki/Mount-as-a-sidecar).
-        //
-        // `rclone-mount` is a native sidecar (`restartPolicy: Always` on an init container, not a
-        // plain `extraContainers` entry), so Kubernetes starts it before and stops it after
-        // Jellyfin's own container, and `preStop` force-unmounts even if Jellyfin hasn't released
-        // every open handle yet. Without both, a node drain's pod eviction can hang indefinitely:
-        // a plain sidecar has no shutdown-order guarantee against the main container, and a FUSE
-        // mount whose backing process dies while still "busy" leaves a stuck mountpoint that
-        // blocks kubelet's volume teardown.
+        // The seedbox, mounted at `/media/seedbox` by an rclone sidecar. `rclone-config` writes the
+        // config, since rclone wants an obscured password. The mount is a native sidecar so it starts
+        // before Jellyfin and stops after it, and `preStop` lazily unmounts so a busy mount can't
+        // block pod teardown.
         extraInitContainers {
           new PodSpec.Container {
             name = "rclone-config"
@@ -108,8 +96,14 @@ sources = new Listing {
               """#
             }
             env {
-              new { name = "SEEDBOX_HOST"; valueFrom { secretKeyRef { name = seedboxSecretName; key = "host" } } }
-              new { name = "SEEDBOX_PORT"; valueFrom { secretKeyRef { name = seedboxSecretName; key = "port" } } }
+              new {
+                name = "SEEDBOX_HOST"
+                valueFrom { secretKeyRef { name = seedboxSecretName; key = "host" } }
+              }
+              new {
+                name = "SEEDBOX_PORT"
+                valueFrom { secretKeyRef { name = seedboxSecretName; key = "port" } }
+              }
               new {
                 name = "SEEDBOX_USERNAME"
                 valueFrom { secretKeyRef { name = seedboxSecretName; key = "username" } }
@@ -127,9 +121,7 @@ sources = new Listing {
             name = "rclone-mount"
             restartPolicy = "Always"
             image = "rclone/rclone:\(rcloneVersion)"
-            // `rclone/rclone`'s default entrypoint is the `rclone` binary itself.
             args {
-              "-vv"
               "mount"
               "seedbox:$(SEEDBOX_REMOTE_PATH)"
               "/media/seedbox"
@@ -138,12 +130,14 @@ sources = new Listing {
               "--gid=1000"
               "--uid=1000"
               "--allow-non-empty"
-              "--dir-cache-time=72h"
+              "--log-level=NOTICE"
+              "--dir-cache-time=5m"
+              "--cache-dir=/var/cache/rclone"
               "--vfs-cache-mode=full"
-              "--vfs-cache-max-age=6h"
-              "--vfs-cache-max-size=10G"
+              "--vfs-cache-max-age=12h"
+              "--vfs-cache-max-size=50G"
               "--vfs-read-chunk-size=32M"
-              "--vfs-read-ahead=100M"
+              "--vfs-read-ahead=128M"
             }
             env {
               new {
@@ -151,18 +145,31 @@ sources = new Listing {
                 valueFrom { secretKeyRef { name = seedboxSecretName; key = "remote-path" } }
               }
             }
-            // Needed for the FUSE mount below; see the sidecar-mount doc linked above.
+            // FUSE.
             securityContext {
               privileged = true
+            }
+            // Jellyfin waits for the real mount, not the empty mountpoint.
+            startupProbe {
+              exec {
+                command {
+                  "sh"
+                  "-c"
+                  "grep -q ' /media/seedbox fuse' /proc/mounts && timeout 10 ls /media/seedbox/animes >/dev/null"
+                }
+              }
+              periodSeconds = 5
+              timeoutSeconds = 15
+              failureThreshold = 60
             }
             volumeMounts {
               new { name = "rclone-config"; mountPath = "/rclone-config"; readOnly = true }
               new { name = "fuse"; mountPath = "/dev/fuse" }
+              new { name = "rclone-vfs"; mountPath = "/var/cache/rclone" }
               new {
                 name = "seedbox-mount"
                 mountPath = "/media/seedbox"
-                // Propagates this container's own FUSE mount outward so `volumeMounts` below
-                // (Jellyfin's main container) can see it.
+                // Lets Jellyfin's container see the FUSE mount.
                 mountPropagation = "Bidirectional"
               }
             }
@@ -172,9 +179,6 @@ sources = new Listing {
                   command {
                     "sh"
                     "-c"
-                    // A lazy unmount detaches the mountpoint immediately even if a handle is
-                    // still open on it, instead of blocking kubelet's teardown until every
-                    // reader has closed it.
                     "fusermount3 -uz /media/seedbox || fusermount -uz /media/seedbox || umount -l /media/seedbox || true"
                   }
                 }
@@ -182,12 +186,11 @@ sources = new Listing {
             }
           }
         }
-        // Extra mounts on Jellyfin's own (chart-defined) container: the media library, and the
-        // sidecar's FUSE mount above.
         volumeMounts {
           new {
             name = "library"
             mountPath = "/media/library"
+            subPath = "library"
           }
           new {
             name = "seedbox-mount"
@@ -195,11 +198,11 @@ sources = new Listing {
             mountPropagation = "HostToContainer"
           }
         }
-        // Extra volumes shared with the two containers above.
         volumes {
-          // Also shared over SMB as `media`; the export maps every write to TrueNAS's `apps` user.
-          new { name = "library"; nfs { server = module.nasDomain; path = "/mnt/slow/media" } }
+          (nas.volume) { name = "library" }
           new { name = "rclone-config"; emptyDir {} }
+          // Disposable: pod replacement loses metadata writes not yet uploaded.
+          new { name = "rclone-vfs"; emptyDir { sizeLimit = "64Gi" } }
           new { name = "seedbox-mount"; emptyDir {} }
           new { name = "fuse"; hostPath { path = "/dev/fuse"; type = "CharDevice" } }
         }
@@ -224,9 +227,7 @@ application {
     syncPolicy {
       managedNamespaceMetadata {
         labels {
-          // The `rclone-mount` sidecar above runs privileged with a hostPath `/dev/fuse` mount
-          // (needed for the FUSE mount itself), which the default PodSecurity "baseline" level
-          // blocks (see `../../storage/tns-csi/app.pkl` for the original precedent).
+          // The privileged rclone sidecar.
           ["pod-security.kubernetes.io/enforce"] = "privileged"
         }
       }
