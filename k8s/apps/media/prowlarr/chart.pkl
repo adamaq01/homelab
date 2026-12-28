@@ -1,0 +1,30 @@
+/// Prowlarr (<https://prowlarr.com>), behind VoidAuth's forward auth: its own authentication is External.
+amends ".../utils/WebApp.pkl"
+
+import "app.pkl"
+
+// renovate: datasource=docker packageName=ghcr.io/home-operations/prowlarr
+local version = "3.2.1.5871"
+
+name = app.name
+image = "ghcr.io/home-operations/prowlarr:\(version)"
+port = app.port
+hostname = app.hostname
+forwardAuth = true
+configPath = "/config"
+configSize = "2Gi"
+readOnlyRootFilesystem = true
+probePath = "/ping"
+resources {
+  requests {
+    ["cpu"] = "20m"
+    ["memory"] = "192Mi"
+  }
+}
+env {
+  new { name = "TZ"; value = "Europe/Paris" }
+  new { name = "PROWLARR__AUTH__METHOD"; value = "External" }
+  new { name = "PROWLARR__AUTH__REQUIRED"; value = "Enabled" }
+  new { name = "PROWLARR__LOG__LEVEL"; value = "info" }
+  new { name = "PROWLARR__LOG__ANALYTICSENABLED"; value = "false" }
+}
