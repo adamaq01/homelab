@@ -1,0 +1,43 @@
+amends ".../app.pkl"
+
+import "@argocd/Application.pkl"
+
+// renovate: datasource=docker packageName=registry.k8s.io/dra-driver-nvidia/charts/dra-driver-nvidia-gpu
+local version = "0.5.1"
+
+sources = new Listing {
+  new Application.ComparedToSource {
+    repoURL = "registry.k8s.io/dra-driver-nvidia/charts"
+    chart = "dra-driver-nvidia-gpu"
+    targetRevision = version
+    path = null
+    helm {
+      valuesObject = new {
+        // The chart's confirmation that no NVIDIA device plugin runs on the same node.
+        gpuResourcesEnabledOverride = true
+        // Talos installs the driver under /usr/local.
+        nvidiaDriverRoot = "/usr/local"
+        nvidiaCDIHookPath = "/usr/local/bin/nvidia-cdi-hook"
+        resources {
+          computeDomains {
+            enabled = false
+          }
+        }
+      }
+    }
+  }
+}
+
+application {
+  spec {
+    syncPolicy {
+      managedNamespaceMetadata {
+        labels {
+          // The DaemonSet is privileged and mounts hostPath volumes, which the default PodSecurity
+          // "baseline" level blocks.
+          ["pod-security.kubernetes.io/enforce"] = "privileged"
+        }
+      }
+    }
+  }
+}
