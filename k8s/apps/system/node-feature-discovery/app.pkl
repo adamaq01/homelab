@@ -9,6 +9,19 @@ source {
   repoURL = "oci://registry.k8s.io/nfd/charts/node-feature-discovery"
   targetRevision = version
   path = "."
+  helm {
+    valuesObject = new {
+      worker {
+        tolerations {
+          new {
+            key = "nvidia.com/gpu"
+            operator = "Exists"
+            effect = "NoSchedule"
+          }
+        }
+      }
+    }
+  }
 }
 
 application {

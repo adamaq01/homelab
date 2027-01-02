@@ -61,6 +61,13 @@ sources = new Listing {
           // instead of failing I/O, which aborts the ext4 filesystem on top and needs a node reboot
           // to recover. Also bounds how long a drain can block on an unreachable TrueNAS.
           nvmeCtrlLossTimeout = 600
+          tolerations {
+            new {
+              key = "nvidia.com/gpu"
+              operator = "Exists"
+              effect = "NoSchedule"
+            }
+          }
         }
         storageClasses {
           for (encrypted in List(false, true)) {
@@ -148,8 +155,8 @@ sources = new Listing {
                 nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
                 parameters {
                   // Exports are mounted with root mapped to root, so only the nodes may mount them:
-                  // the LAN addresses of asuras, lantea and sateda, and lantea's virtual link.
-                  nfsNetworks = "192.168.2.5/32,192.168.2.6/32,192.168.2.7/32,10.0.10.2/32"
+                  // the LAN addresses of lantea, dagan, sateda and asuras, and lantea's virtual link.
+                  nfsNetworks = "192.168.2.5/32,192.168.2.6/32,192.168.2.7/32,192.168.2.8/32,10.0.10.2/32"
                   zfs {
                     compression = "lz4"
                     when (tier == "slow") {
