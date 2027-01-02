@@ -1,0 +1,115 @@
+module job
+
+import "@k8s/api/batch/v1/Job.pkl"
+import "@k8s/api/core/v1/ConfigMap.pkl"
+import "@k8s/api/resource/v1/ResourceClaimTemplate.pkl"
+
+local _name = "gpu-bench"
+
+// renovate: datasource=docker packageName=pytorch/pytorch
+local _image = "pytorch/pytorch:2.16.0-cuda13.2-cudnn9-runtime@sha256:e3daa7ec5ffce5a621b66c6276b8a8ba7fa408299ce11d0b48346e8b1fbbb8dd"
+
+local script: ConfigMap = new {
+  metadata {
+    name = _name
+    namespace = "default"
+  }
+  data {
+    ["gemm.py"] = read("gemm.py").text
+  }
+}
+
+local claim: ResourceClaimTemplate = new {
+  metadata {
+    name = _name
+    namespace = "default"
+  }
+  spec {
+    spec {
+      devices {
+        requests {
+          new {
+            name = "gpus"
+            exactly {
+              deviceClassName = "gpu.nvidia.com"
+              allocationMode = "ExactCount"
+              count = 2
+              selectors {
+                new {
+                  cel {
+                    expression = "device.attributes['gpu.nvidia.com'].productName.contains('RTX 3060')"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+local benchmark: Job = new {
+  metadata {
+    name = _name
+    namespace = "default"
+  }
+  spec {
+    backoffLimit = 0
+    template {
+      spec {
+        restartPolicy = "Never"
+        automountServiceAccountToken = false
+        tolerations {
+          new {
+            key = "nvidia.com/gpu"
+            operator = "Exists"
+            effect = "NoSchedule"
+          }
+        }
+        resourceClaims {
+          new {
+            name = "gpus"
+            resourceClaimTemplateName = _name
+          }
+        }
+        containers {
+          new {
+            name = _name
+            image = _image
+            command { "python"; "/bench/gemm.py" }
+            resources {
+              claims {
+                new { name = "gpus" }
+              }
+            }
+            volumeMounts {
+              new {
+                name = "script"
+                mountPath = "/bench"
+                readOnly = true
+              }
+            }
+          }
+        }
+        volumes {
+          new {
+            name = "script"
+            configMap {
+              name = _name
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+output {
+  value = new Listing {
+    script
+    claim
+    benchmark
+  }
+  renderer = new YamlRenderer { isStream = true }
+}
