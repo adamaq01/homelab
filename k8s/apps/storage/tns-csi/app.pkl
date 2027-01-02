@@ -155,7 +155,7 @@ sources = new Listing {
                 nameTemplate = "{{ .PVCNamespace }}-{{ .PVCName }}"
                 parameters {
                   // Exports are mounted with root mapped to root, so only the nodes may mount them:
-                  // the LAN addresses of lantea, dagan, sateda and asuras, and lantea's virtual link.
+                  // the LAN addresses of lantea, taranis, sateda and asuras, and lantea's virtual link.
                   nfsNetworks = "192.168.2.5/32,192.168.2.6/32,192.168.2.7/32,192.168.2.8/32,10.0.10.2/32"
                   zfs {
                     compression = "lz4"
